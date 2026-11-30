@@ -39,7 +39,7 @@ mutate "switch matches a mention anywhere" scripts/lib.sh "switch: only a prompt
 mutate "switch on is ignored" scripts/protocol.sh "switch: /chief-of-staff:on brings the gates back" \
   'on) rm -f "$DATA/turns/$sid.off";' 'on) :;'
 mutate "an agent may carry the switch into a nested session" scripts/protocol.sh "switch: an agent cannot start a session with the switch off" \
-  'case $in in *chief-of-staff:off*) echo' 'case $in in *no-such-text*) echo'
+  'in *chief-of-staff:off*) echo' 'in *no-such-text*) echo'
 mutate "ask-guard lets any folder ask" scripts/ask-guard.sh "guard blocks a subfolder of the project" \
   'cos_owner "$root" "$dir" && exit 0' 'exit 0'
 mutate "track.sh ok from any session" scripts/track.sh "a session that is not the project's coordinator cannot record the owner OK" \

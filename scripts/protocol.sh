@@ -145,10 +145,11 @@ if [ "$(jget hook_event_name)" = UserPromptSubmit ] && cos_switch "$in"; then
       echo "chief-of-staff: OFF for this conversation. No gate, check or reminder of the plugin runs here until the owner types /chief-of-staff:on; other conversations keep them."; exit 0 ;;
     on) rm -f "$DATA/turns/$sid.off"; echo "chief-of-staff: ON again for this conversation; its gates count from this message." ;; esac
 fi
-# a session an agent starts (claude -p, a subagent brief) gets a prompt the agent wrote: no command or brief of an agent
-# carries the switch, so an agent cannot start a session with the gates off
-if [ "$(jget hook_event_name)" = PreToolUse ]; then case $(jget tool_name) in Bash|Agent)
-  case $in in *chief-of-staff:off*) echo "Blocked by chief-of-staff: /chief-of-staff:off is the owner's switch for a conversation they type in. A command or a brief that carries it would start a session with the gates off. Leave it out." >&2; exit 2 ;; esac ;; esac; fi
+# a session an agent starts (claude -p, a subagent brief) gets a prompt the agent wrote: no tool call of an agent carries
+# the switch, so an agent cannot start a session with the gates off. Any tool (every alias and future name), matched
+# with quotes and backslashes dropped ("o""ff" in a shell). Best effort: text built at run time ($x) still passes
+if [ "$(jget hook_event_name)" = PreToolUse ]; then
+  case $(printf '%s' "$in" | tr -d '"\\'"'"'`') in *chief-of-staff:off*) echo "Blocked by chief-of-staff: /chief-of-staff:off is the owner's switch for a conversation they type in. A command or a brief that carries it would start a session with the gates off. Leave it out." >&2; exit 2 ;; esac; fi
 [ -f "$DATA/turns/$sid.off" ] && exit 0
 st="$DATA/turns/$sid"   # per user, never shared /tmp
 mkdir -p "$st"
