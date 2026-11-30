@@ -23,6 +23,9 @@
 
 cmd=$1; dir=$2; [ -d "$dir" ] && dir=$(cd "$dir" && pwd)   # absolute: the guards find the project from it
 t="$dir/TRACK.md"
+# what is this computer's only (the owner's OKs and items, the check runs) lives in the project folder itself, also when
+# dir is its copy in a git worktree (lib.sh cos_home); TRACK.md, STATE.md and the evidence are the worktree's
+home=$(cos_home "$dir")
 # decide <project_dir> <decision> <who>: append one new decision to DECISIONS.md (the handoff's way to record one).
 # It only appends a fresh line that replaces nothing: a revocation or a replacement is a hand edit of DECISIONS.md,
 # which the turn-end gate treats as a deliverable (specialists and reviewer). One line, at most 300 characters
@@ -91,7 +94,7 @@ TB=$(printf '\t')
 # an owner file that git tracks, in any letter case, came through git (a clone, a pull, a teammate's commit), not
 # from this computer's owner: the owner's OKs are local to this computer. It is moved aside at once, so untracking it
 # later does not make its content trusted.
-OKF="$dir/.owner-ok"; OIF="$dir/.owner-items"; forged=
+OKF="$home/.owner-ok"; OIF="$home/.owner-items"; forged=
 # git reads the repository that holds the project, named outright: the nearest .git at the project root or above it
 # (a project can be a subfolder of a bigger repository), never a folder inside the project laid out like a repository
 # (a teammate can commit one). If git cannot answer, nothing of the owner's is trusted
@@ -104,14 +107,21 @@ if [ -n "$wroot" ]; then
   done
   case $(printf '%s' "$forged" | tr 'A-Z' 'a-z') in *.owner-ok*) OKF=/nonexistent/.owner-ok ;; esac
   case $(printf '%s' "$forged" | tr 'A-Z' 'a-z') in *.owner-items*) OIF=/nonexistent/.owner-items ;; esac
-  [ "$cmd" = check ] && cos_ignore_owner "$dir"   # projects opened before 0.12.7 get the lines on their next gate run
+  [ "$cmd" = check ] && cos_ignore_owner "$home"   # projects opened before 0.12.7 get the lines on their next gate run
+fi
+# in a worktree the owner's files are read from the project folder: the repository that holds that folder must not track
+# them either (its index can differ from the worktree's branch)
+if [ "$home" != "$dir" ]; then _hr=$home; while [ -n "$_hr" ] && [ ! -e "$_hr/.git" ]; do _hr=${_hr%/*}; done
+  if [ -n "$_hr" ]; then _l=$(git -C "$home" ls-files -- ':(icase).owner-ok' ':(icase).owner-items' 2>/dev/null) || _l=.owner-ok.owner-items
+    case $(printf '%s' "$_l" | tr 'A-Z' 'a-z') in *.owner-ok*) OKF=/nonexistent/.owner-ok ;; esac
+    case $(printf '%s' "$_l" | tr 'A-Z' 'a-z') in *.owner-items*) OIF=/nonexistent/.owner-items ;; esac; fi
 fi
 # a file the disk only reads as an owner file (macOS: .owner-oK with a Kelvin sign, .owner-itemſ with a long s) is not
 # the owner's: git and the guards never see it under that name. Moved aside the same way, in any project
 # (find compares bytes, and a name with a line break cannot pose as the real one); one that stays is not read
-folded=; for _b in .owner-ok .owner-items; do [ -e "$dir/$_b" ] && [ -z "$(find -H "$dir" -mindepth 1 -maxdepth 1 -name "$_b" 2>/dev/null)" ] || continue
-  for _x in "$dir"/.[!.]*; do [ "$_x" -ef "$dir/$_b" ] && { [ -L "$_x" ] || chmod u+w "$_x"; mv -f "$_x" "$_x.from-disk"; folded="$folded ${_x##*/}"; }; done 2>/dev/null
-  [ -e "$dir/$_b" ] && case $_b in .owner-ok) OKF=/nonexistent/.owner-ok ;; *) OIF=/nonexistent/.owner-items ;; esac
+folded=; for _b in .owner-ok .owner-items; do [ -e "$home/$_b" ] && [ -z "$(find -H "$home" -mindepth 1 -maxdepth 1 -name "$_b" 2>/dev/null)" ] || continue
+  for _x in "$home"/.[!.]*; do [ "$_x" -ef "$home/$_b" ] && { [ -L "$_x" ] || chmod u+w "$_x"; mv -f "$_x" "$_x.from-disk"; folded="$folded ${_x##*/}"; }; done 2>/dev/null
+  [ -e "$home/$_b" ] && case $_b in .owner-ok) OKF=/nonexistent/.owner-ok ;; *) OIF=/nonexistent/.owner-items ;; esac
 done
 has_tc=; awk 'NR == 1 && /^---/ { f = 1; next } f && /^---/ { exit } f && /^target:/ { h = 1 } END { exit !h }' "$t" && has_tc=1
 grep -qx 'target:' "$OIF" 2>/dev/null && has_tc=1
@@ -310,13 +320,13 @@ case $cmd in
       [ -n "$wroot" ] && [ -n "$forged" ] && { set -f; wg rm -q --cached -- $forged || { echo "track.sh ok untrack: git could not untrack:$forged" >&2; exit 1; }; set +f
         echo "taken out of git (index only; the files and the history stay):$forged"; }
       cos_ignore_owner "$dir"
-      if [ ! -e "$dir/.owner-items" ] && [ -n "$(fm_get "$t" baseline)" ]; then
+      if [ ! -e "$home/.owner-items" ] && [ -n "$(fm_get "$t" baseline)" ]; then
         # never shorter than before: the list that came through git is joined in, so dropping an owner: ok mark from
         # TRACK.md before an untrack does not drop the owner (its id then asks for its line back)
         # ponytail: a list deleted with no copy aside is rebuilt from TRACK.md alone; the file is read-only and guarded
         { printf '%s\n' "$rows" | awk -F "$US" '$1 == "I" && $9 == "ok" { print $4 }'; [ -n "$has_tc" ] && echo target:
-          for _f in $forged .owner-items; do case $(printf '%s' "$_f" | tr 'A-Z' 'a-z') in .owner-items) grep -Ex '[A-Za-z0-9_-]+|target:' "$dir/$_f.from-git" 2>/dev/null ;; esac; done; } | awk '!s[$0]++' > "$dir/.owner-items"; chmod 444 "$dir/.owner-items"
-        echo "rebuilt the list of owner items from TRACK.md: $(tr '\n' ' ' < "$dir/.owner-items")"
+          for _f in $forged .owner-items; do case $(printf '%s' "$_f" | tr 'A-Z' 'a-z') in .owner-items) grep -Ex '[A-Za-z0-9_-]+|target:' "$dir/$_f.from-git" 2>/dev/null ;; esac; done; } | awk '!s[$0]++' > "$home/.owner-items"; chmod 444 "$home/.owner-items"
+        echo "rebuilt the list of owner items from TRACK.md: $(tr '\n' ' ' < "$home/.owner-items")"
       fi
       echo "no OK is recorded: the owner gives each again (track.sh ok <project> <item|check> <words>)"; exit 0
     fi
@@ -342,14 +352,14 @@ case $cmd in
       fz=$(frozen)
       [ -n "$fz" ] || { echo "track.sh ok: the owner never approved target and check: record track.sh ok <project> check first" >&2; exit 1; }
       [ "${fz%%"$TB"*}" = "$(tcsum)" ] || { echo "track.sh ok: target or check changed since the owner approved them: approve the new ones first (track.sh ok <project> check)" >&2; exit 1; }
-      runcheck; printf '%s\t%s\t%s\n' "$(date '+%F %H:%M')" "$rc" "$val" >> "$dir/.check-runs"
+      runcheck; printf '%s\t%s\t%s\n' "$(date '+%F %H:%M')" "$rc" "$val" >> "$home/.check-runs"
       if [ "$rc" = 0 ]; then x="${TB}check=$res${TB}freeze=${fz%%"$TB"*}"
       else case $(printf '%s' "$w" | tr 'A-Z' 'a-z') in
         'waive:'*|'waive '*) x="${TB}check=waived $res${TB}freeze=${fz%%"$TB"*}"; echo "WAIVED: the check fails ($res) and the owner accepted it" ;;
         *) echo "track.sh ok: the check fails: $([ "$rc" = 1 ] && echo "$val" || echo "$res") (target: $tgt). The owner can still accept it: record 'waive: <the reason>'." >&2; exit 1 ;; esac
       fi
     fi
-    o="$dir/.owner-ok"; [ -f "$o" ] && chmod u+w "$o"
+    o="$home/.owner-ok"; [ -f "$o" ] && chmod u+w "$o"
     printf '%s\t%s\t%s%s%s\n' "$id" "$(date '+%F %H:%M')" "" "$w" "$x" >> "$o"; chmod 444 "$o"
     echo "recorded the owner's OK on $id${x:+ (${x#"$TB"})}" ;;
   verify)
@@ -357,18 +367,18 @@ case $cmd in
     # only a command the owner approved on this computer runs: .owner-ok never syncs, TRACK.md and STATE.md do
     fz=$(frozen); [ -n "$fz" ] && [ "${fz%%"$TB"*}" = "$(tcsum)" ] ||
       { echo "verify: the owner has not approved this check on this computer, or it changed since: nothing runs until the coordinator records it with track.sh ok <project> check" >&2; exit 1; }
-    runcheck; printf '%s\t%s\t%s\n' "$(date '+%F %H:%M')" "$rc" "$val" >> "$dir/.check-runs"
+    runcheck; printf '%s\t%s\t%s\n' "$(date '+%F %H:%M')" "$rc" "$val" >> "$home/.check-runs"
     echo "check: $res$([ "$rc" = 1 ] && echo " (target: $tgt)")"; [ "$rc" = 0 ] ;;
   baseline)
     # once: a second run would reset the yardstick that shows items removed or the delivery line moved
     [ -n "$(fm_get "$t" baseline)" ] && { echo "baseline is already recorded in TRACK.md; it is not rewritten" >&2; exit 1; }
-    [ -e "$dir/.owner-items" ] && { echo ".owner-items is already recorded; it is not rewritten" >&2; exit 1; }
+    [ -e "$home/.owner-items" ] && { echo ".owner-items is already recorded; it is not rewritten" >&2; exit 1; }
     fm_set "$t" baseline "$(printf '%s\n' "$rows" | grep -c "^I$US")"
     fm_set "$t" baseline_delivery "$del"
-    { printf '%s\n' "$rows" | awk -F "$US" '$1 == "I" && $9 == "ok" { print $4 }'; [ -n "$has_tc" ] && echo target:; } > "$dir/.owner-items"; chmod 444 "$dir/.owner-items" ;;
+    { printf '%s\n' "$rows" | awk -F "$US" '$1 == "I" && $9 == "ok" { print $4 }'; [ -n "$has_tc" ] && echo target:; } > "$home/.owner-items"; chmod 444 "$home/.owner-items" ;;
   brief)
     if [ -n "$has_tc" ] && [ -n "$tgt" ]; then
-      l=$(tail -n 1 "$dir/.check-runs" 2>/dev/null | cut -f2,3 | tr '\t' ' ' | sed 's/^0 /pass /; s/^1 /fail /' | tr -d '\000-\037')
+      l=$(tail -n 1 "$home/.check-runs" 2>/dev/null | cut -f2,3 | tr '\t' ' ' | sed 's/^0 /pass /; s/^1 /fail /' | tr -d '\000-\037')
       echo "Target: $tgt. Check: ${chk:-none}.${l:+ Last run: $l.} Run it with track.sh verify; the owner's delivery OK runs it too."
     fi
     now=; wait=

@@ -18,6 +18,26 @@ PY
   if printf '%s\n' "$out" | grep -F "FAIL $3" >/dev/null; then echo "CAUGHT  $1 -> FAIL $3"; caught=$((caught + 1))
   else echo "MISSED  $1 (expected FAIL $3)"; missed=$((missed + 1)); fi
 }
+mutate "worktree link trusted from one side" scripts/lib.sh "worktree: a .git file an agent writes in a subfolder" \
+  '[ "$_b" = "$wd/.git" ] && return 0' 'return 0'
+mutate "worktree gate reads the project folder" scripts/protocol.sh "worktree: the turn-end track gate of a session in a worktree" \
+  'track.sh" check "$wk")' 'track.sh" check "$pdir")'
+mutate "worktree owner OKs read from the copy" scripts/track.sh "worktree: the owner OK recorded in the project folder" \
+  'OKF="$home/.owner-ok"; OIF="$home/.owner-items"; forged=' 'OKF="$dir/.owner-ok"; OIF="$dir/.owner-items"; forged='
+mutate "worktree marker read from the copy" scripts/lib.sh "worktree: hackathon pace and the settings check" \
+  '"$(cos_home "$1")/.chief-of-staff" 2>/dev/null; }' '"$1/.chief-of-staff" 2>/dev/null; }'
+mutate "tracked-marker worktree reads its own owner OKs" scripts/lib.sh "worktree: when git tracks the marker" \
+  '[ "$_b" = "$_w/.git" ] && cos_isproj' 'false && cos_isproj'
+mutate "worktree trusts an owner OK the project folder's git tracks" scripts/track.sh "worktree: an owner OK the project folder.s repository tracks" \
+  'if [ "$home" != "$dir" ]; then _hr=$home;' 'if false; then _hr=$home;'
+mutate "tracked-marker worktree trusts an unregistered folder" scripts/lib.sh "worktree: when git tracks the marker" \
+  '&& cos_registered "$_m${1#"$_w"}" && {' '&& {'
+mutate "switch off is ignored" scripts/protocol.sh "switch: /chief-of-staff:off silences the turn-end gate" \
+  '[ -f "$DATA/turns/$sid.off" ] && exit 0' ':'
+mutate "switch matches a mention anywhere" scripts/lib.sh "switch: only a prompt that starts with it" \
+  'case $1 in *'"'"'"prompt":"/chief-of-staff:'"'"'$_s'"'"'"'"'"'*' 'case $1 in *'"'"'/chief-of-staff:'"'"'$_s*'
+mutate "switch on is ignored" scripts/protocol.sh "switch: /chief-of-staff:on brings the gates back" \
+  'on) rm -f "$DATA/turns/$sid.off";' 'on) :;'
 mutate "ask-guard lets any folder ask" scripts/ask-guard.sh "guard blocks a subfolder of the project" \
   'cos_owner "$root" "$dir" && exit 0' 'exit 0'
 mutate "track.sh ok from any session" scripts/track.sh "a session that is not the project's coordinator cannot record the owner OK" \

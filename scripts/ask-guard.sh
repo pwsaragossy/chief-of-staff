@@ -6,6 +6,8 @@
 
 dir=${CLAUDE_PROJECT_DIR:-$PWD}
 root=$(cos_root "$dir") || exit 0
+in=; [ -t 0 ] || in=$(cat)
+cos_off "$in" && exit 0   # the owner switched this conversation off (/chief-of-staff:off)
 cos_owner "$root" "$dir" && exit 0
 echo "Blocked by chief-of-staff: only the project's coordinator (the owner's conversation at the root of the project folder) asks the owner. Write the question as one line on the project's card in $root/board/ with status: waiting-owner, recommendation first, then continue with the work that does not depend on it. (To confirm the origin of an order before an irreversible step, ask in one plain sentence instead.)" >&2
 exit 2

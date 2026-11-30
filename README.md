@@ -199,8 +199,13 @@ Nothing to migrate by hand for project folders:
 2. Long or parallel work runs as threads the coordinator starts; the Threads pane lists them.
 3. `/chief-of-staff:panel` in a project shows that project; anywhere else, every project.
 4. Close every session with `/chief-of-staff:handoff`.
+5. Simple work the gates only slow down: start a message with `/chief-of-staff:off`. That conversation runs with no
+   gate, check or reminder of the plugin until a message starts with `/chief-of-staff:on`; other conversations keep
+   them. Only your typed message switches it: an agent's command cannot. A conversation another session started
+   receives a prompt that session wrote, so a coordinator could switch its thread off; the panel's turn log shows
+   no turns for an off conversation.
 
-Skills: `setup`, `new-project`, `ambition`, `handoff`, `specialists`, `knowledge`, `panel`.
+Skills: `setup`, `new-project`, `ambition`, `handoff`, `specialists`, `knowledge`, `panel`, `off`, `on`.
 
 ## Panel
 
@@ -373,7 +378,7 @@ What we reference or reuse as an idea:
   versioned in git, with no extra model call per response. The two can coexist; if you run both,
   every session start gets two briefings.
 - **Minimal profile.** ECC's `minimal` install profile (`manifests/install-profiles.json`) leaves out
-  its hook runtime. This package follows the same idea by default: 7 skills, 3 hook scripts that do
+  its hook runtime. This package follows the same idea by default: 9 skills, 3 hook scripts that do
   nothing outside a project folder unless you opt in, and the dispatcher off.
 - **Security scan.** ECC's AgentShield (`npx ecc-agentshield scan`, separate MIT package) scans
   `CLAUDE.md`, settings, MCP servers, hooks and agents for risky configuration. We do not bundle it.
@@ -500,6 +505,12 @@ What is ours, with no equivalent found in ECC:
   the notes in a hook: `ls` stats every file (1.8 s for 300 notes on `/mnt/c`); test the glob instead.
 - **Background children hold pipes.** A `sleep` left by a killed watcher kept the dispatcher's output
   open for up to `COS_RUN_TIMEOUT`; watchers poll instead.
+- **Git worktrees.** A session in `<project>/.claude/worktrees/<name>` has no copy of the untracked marker, so
+  `cos_root` finds the project folder. Files git tracks (`STATE.md`, `TRACK.md` and its evidence, `design/`, the
+  screens) are read from the worktree (`cos_workdir`, `wk` in `protocol.sh`); this computer's own files (the
+  marker, `.owner-ok`, `.owner-items`, `.check-runs`, the board, the protocol log) stay in the project folder
+  (`cos_home`). The worktree link is trusted only when git's back-link names it too. A worktree session is never
+  the coordinator.
 - **Hook stdin.** `briefing.sh` reads its hook input only when stdin is not a terminal; tests feed it
   `/dev/null`.
 
