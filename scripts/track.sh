@@ -107,7 +107,14 @@ if [ -n "$wroot" ]; then
   done
   case $(printf '%s' "$forged" | tr 'A-Z' 'a-z') in *.owner-ok*) OKF=/nonexistent/.owner-ok ;; esac
   case $(printf '%s' "$forged" | tr 'A-Z' 'a-z') in *.owner-items*) OIF=/nonexistent/.owner-items ;; esac
-  [ "$cmd" = check ] && cos_ignore_owner "$dir"   # projects opened before 0.12.7 get the lines on their next gate run
+  [ "$cmd" = check ] && cos_ignore_owner "$home"   # projects opened before 0.12.7 get the lines on their next gate run
+fi
+# in a worktree the owner's files are read from the project folder: the repository that holds that folder must not track
+# them either (its index can differ from the worktree's branch)
+if [ "$home" != "$dir" ]; then _hr=$home; while [ -n "$_hr" ] && [ ! -e "$_hr/.git" ]; do _hr=${_hr%/*}; done
+  if [ -n "$_hr" ]; then _l=$(git -C "$home" ls-files -- ':(icase).owner-ok' ':(icase).owner-items' 2>/dev/null) || _l=.owner-ok.owner-items
+    case $(printf '%s' "$_l" | tr 'A-Z' 'a-z') in *.owner-ok*) OKF=/nonexistent/.owner-ok ;; esac
+    case $(printf '%s' "$_l" | tr 'A-Z' 'a-z') in *.owner-items*) OIF=/nonexistent/.owner-items ;; esac; fi
 fi
 # a file the disk only reads as an owner file (macOS: .owner-oK with a Kelvin sign, .owner-itemſ with a long s) is not
 # the owner's: git and the guards never see it under that name. Moved aside the same way, in any project

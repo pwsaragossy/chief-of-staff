@@ -826,6 +826,14 @@ touch "$G/STATE.md"
 check "the project briefing shows the track" 'CLAUDE_PROJECT_DIR="$G" sh "$here/briefing.sh" </dev/null | grep -q "Track brand, stage 2 of 2"'
 fm_set "$G/TRACK.md" stage 3
 check "the Stop hook blocks a track gap" 'h "$(ev Stop ",\"stop_hook_active\":false")" "$G" 2>&1 | grep -q "Track gate (.*TRACK.md) not met"'
+# the owner's switch for one conversation: /chief-of-staff:off silences the gates there, /chief-of-staff:on brings them back
+sw() { printf '{"session_id":"%s","hook_event_name":"%s"%s}' "$1" "$2" "${3:-}" | CLAUDE_PROJECT_DIR="$G" sh "$here/protocol.sh" 2>&1; }
+swrc() { sw "$@" >/dev/null 2>&1; echo $?; }
+check "switch: /chief-of-staff:off silences the turn-end gate of that conversation only" 'sw sw1 UserPromptSubmit ",\"prompt\":\"/chief-of-staff:off\"" | grep -q "OFF for this conversation" && [ "$(swrc sw1 Stop ",\"stop_hook_active\":false")" = 0 ] && [ -z "$(sw sw1 Stop ",\"stop_hook_active\":false")" ] && sw sw2 Stop ",\"stop_hook_active\":false" | grep -q "Track gate"'
+check "switch: an off conversation asks the owner from anywhere, and a pre-tool gate lets it through" '[ "$(printf "{\"session_id\":\"sw1\"}" | CLAUDE_PROJECT_DIR="$G/out" sh "$here/ask-guard.sh" >/dev/null 2>&1; echo $?)" = 0 ] && [ "$(printf "{\"session_id\":\"sw2\"}" | CLAUDE_PROJECT_DIR="$G/out" sh "$here/ask-guard.sh" >/dev/null 2>&1; echo $?)" = 2 ]'
+check "switch: /chief-of-staff:on brings the gates back" 'sw sw1 UserPromptSubmit ",\"prompt\":\"/chief-of-staff:on\"" | grep -q "ON again" && sw sw1 Stop ",\"stop_hook_active\":false" | grep -q "Track gate"'
+check "switch: only a prompt that starts with it switches off; a mention later or a tool call does not" 'sw sw3 UserPromptSubmit ",\"prompt\":\"please do not run /chief-of-staff:off\"" >/dev/null; sw sw3 PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo /chief-of-staff:off\"}" >/dev/null; sw sw3 UserPromptSubmit ",\"prompt\":\"/chief-of-staff:offline\"" >/dev/null; [ ! -e "$CLAUDE_PLUGIN_DATA/turns/sw3.off" ] && sw sw3 Stop ",\"stop_hook_active\":false" | grep -q "Track gate"'
+check "switch: the off and on commands are the owner.s only (the model cannot invoke them)" 'grep -qx "disable-model-invocation: true" "$here/../skills/off/SKILL.md" && grep -qx "disable-model-invocation: true" "$here/../skills/on/SKILL.md"'
 check "after the push the gap is logged as a violation" '[ "$(rc "$(ev Stop ",\"stop_hook_active\":true")" "$G")" = 0 ] && grep -q "project=gamma .*violation=1" "$G/.protocol.log"'
 fm_set "$G/TRACK.md" stage 2
 check "health is red after a violation" 'H gamma | grep -q "^red: a turn ended without"'
@@ -1170,6 +1178,7 @@ check "worktree: the owner OK recorded in the project folder holds in its worktr
 check "worktree: a .git file an agent writes in a subfolder does not make it a worktree" '( mkdir -p "$WP/sub"; printf "gitdir: %s/.git/worktrees/x\n" "$WP" > "$WP/sub/.git"; cos_workdir "$WP" "$WP/sub"; r=$wd; rm -rf "$WP/sub"; [ "$r" = "$WP" ] )'
 check "worktree: a session in a worktree is not the coordinator: it cannot ask the owner" '[ "$(printf "{}" | CLAUDE_PLUGIN_DATA="$WT/data" CLAUDE_PROJECT_DIR="$WW" sh "$here/ask-guard.sh" >/dev/null 2>&1; echo $?)" = 2 ]'
 check "worktree: hackathon pace and the settings check read the project folder's marker" '( chmod u+w "$WP/.chief-of-staff"; echo "pace: fast" >> "$WP/.chief-of-staff"; cos_fast "$WW" )'
-check "worktree: when git tracks the marker, the worktree's own copy still reads the owner OKs of the project folder" '( wg rm -q --cached .gitignore; sed -i.bak "/chief-of-staff/d" "$WP/.gitignore"; wg add -f .chief-of-staff .gitignore; wg commit -qm m; wg worktree add -q "$WT/y" -b y; [ -f "$WT/y/.chief-of-staff" ] && [ "$(cos_home "$WT/y")" = "$WP" ] && ! CLAUDE_PLUGIN_DATA="$WT/data" sh "$here/track.sh" check "$WT/y" | grep -q "owner.s OK" )'
+check "worktree: when git tracks the marker, the worktree's own copy still reads the owner OKs of the project folder" '( wg rm -q --cached .gitignore; sed -i.bak "/chief-of-staff/d" "$WP/.gitignore"; wg add -f .chief-of-staff .gitignore; wg commit -qm m; wg worktree add -q "$WT/y" -b y; [ -f "$WT/y/.chief-of-staff" ] && [ "$(CLAUDE_PLUGIN_DATA="$WT/data" cos_home "$WT/y")" = "$WP" ] && [ "$(cos_home "$WT/y")" = "$WT/y" ] && ! CLAUDE_PLUGIN_DATA="$WT/data" sh "$here/track.sh" check "$WT/y" | grep -q "owner.s OK" )'
+check "worktree: an owner OK the project folder.s repository tracks is not trusted in the worktree" '( wg add -f .owner-ok; wg commit -qm forged; CLAUDE_PLUGIN_DATA="$WT/data" sh "$here/track.sh" check "$WT/y" | grep -q "owner.s OK" )'
 rm -rf "$WT"
 [ $fail = 0 ] && echo "selftest: all passed" || { echo "selftest: FAILED"; exit 1; }

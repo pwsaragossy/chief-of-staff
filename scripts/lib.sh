@@ -46,8 +46,15 @@ cos_home() { _h=$(cos_root "$1") && [ "$_h" != "$1" ] && cos_workdir "$_h" "$1" 
   _w=$1; while [ -n "$_w" ] && [ ! -e "$_w/.git" ]; do _w=${_w%/*}; done
   if [ -n "$_w" ] && [ -f "$_w/.git" ] && [ ! -L "$_w/.git" ]; then _g=; IFS= read -r _g < "$_w/.git"; _g=${_g#gitdir: }
     case $_g in /*/.git/worktrees/*/*) ;; /*/.git/worktrees/?*) _m=${_g%/.git/worktrees/*}; _b=; IFS= read -r _b < "$_g/gitdir" 2>/dev/null
-      [ "$_b" = "$_w/.git" ] && cos_isproj "$_m${1#"$_w"}" && { printf '%s\n' "$_m${1#"$_w"}"; return; } ;; esac; fi
+      [ "$_b" = "$_w/.git" ] && cos_isproj "$_m${1#"$_w"}" && cos_registered "$_m${1#"$_w"}" && { printf '%s\n' "$_m${1#"$_w"}"; return; } ;; esac; fi
   printf '%s\n' "$1"; }
+# cos_switch HOOK_INPUT -> sets sw to off or on when the prompt starts with /chief-of-staff:off or /chief-of-staff:on
+# (alone, or followed by a space or a new line); fails otherwise. A mention later in a message switches nothing
+cos_switch() { sw=; for _s in off on; do case $1 in *'"prompt":"/chief-of-staff:'$_s'"'*|*'"prompt":"/chief-of-staff:'$_s' '*|*'"prompt":"/chief-of-staff:'$_s'\n'*|\
+    *'"prompt": "/chief-of-staff:'$_s'"'*|*'"prompt": "/chief-of-staff:'$_s' '*|*'"prompt": "/chief-of-staff:'$_s'\n'*) sw=$_s; return 0 ;; esac; done; return 1; }
+# cos_off HOOK_INPUT -> true when the owner switched this conversation off (protocol.sh, /chief-of-staff:off)
+cos_off() { _i=$(printf '%s' "$1" | sed -n 's/.*"session_id" *: *"\([A-Za-z0-9_-]*\)".*/\1/p' | head -n 1)
+  [ -n "$_i" ] && [ -f "$(cos_data)/turns/$_i.off" ]; }
 # cos_data -> the plugin's data folder: CLAUDE_PLUGIN_DATA in a hook; in a shell the model runs (where it is not set),
 # derived from where the plugin is installed (<claude>/plugins/cache/<marketplace>/<plugin>/<version>/scripts ->
 # <claude>/plugins/data/<plugin>-<marketplace>); else ~/.cache/chief-of-staff (a copy run from a checkout)

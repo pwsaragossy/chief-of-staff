@@ -136,6 +136,16 @@ codemd() { _d=${1%/*}
 
 sid=$(jget session_id | tr -cd 'A-Za-z0-9_-')
 [ -n "$sid" ] || exit 0
+# The owner's switch for one conversation: a message that starts with /chief-of-staff:off silences every gate and
+# reminder of this conversation until one that starts with /chief-of-staff:on (simple work the gates only slow down).
+# Only the owner's prompt switches it, never a tool call: an agent cannot turn its own gates off. Other conversations,
+# and this one after /chief-of-staff:on, keep every gate
+if [ "$(jget hook_event_name)" = UserPromptSubmit ] && cos_switch "$in"; then
+  case $sw in off) mkdir -p "$DATA/turns"; : > "$DATA/turns/$sid.off"
+      echo "chief-of-staff: OFF for this conversation. No gate, check or reminder of the plugin runs here until the owner types /chief-of-staff:on; other conversations keep them."; exit 0 ;;
+    on) rm -f "$DATA/turns/$sid.off"; echo "chief-of-staff: ON again for this conversation; its gates count from this message." ;; esac
+fi
+[ -f "$DATA/turns/$sid.off" ] && exit 0
 st="$DATA/turns/$sid"   # per user, never shared /tmp
 mkdir -p "$st"
 mark() { : > "$st/$1"; echo x >> "$st/$1.count"; }
@@ -715,7 +725,7 @@ Close each item with its proof file (evidence: path relative to the project fold
       if [ -f "$st/start" ]; then
         chg=$(cos_limit 1 sh "$SC" changed "$wk" "$st/start" "$st/head") || chg=
         held=$(printf '%s\n' "$chg" | while IFS= read -r f; do [ -n "$f" ] || continue
-          w=$(sh "$SC" gate "$root" "$f") || [ $? != 1 ] || printf '%s (%s) ' "${f#"$root/"}" "$w"; done)
+          w=$(sh "$SC" gate "$wk" "$f") || [ $? != 1 ] || printf '%s (%s) ' "${f#"$wk/"}" "$w"; done)
         [ -n "$held" ] && sgaps="This turn changed screen or video code by a shell command while its design is not done: $held. Undo those changes (git checkout -- <file>) or keep them only under design/ as mockups. $SYSTEM_HOW A design item of TRACK.md closes with the designer's file as evidence (a 'References:' section and a 'Library:' line)."
         # a screen review is the independent reviewer's: one written this turn with no reviewer subagent run (here or
         # in the background in the last 3 hours) is made void, so it never clears a screen

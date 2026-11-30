@@ -199,8 +199,13 @@ Nothing to migrate by hand for project folders:
 2. Long or parallel work runs as threads the coordinator starts; the Threads pane lists them.
 3. `/chief-of-staff:panel` in a project shows that project; anywhere else, every project.
 4. Close every session with `/chief-of-staff:handoff`.
+5. Simple work the gates only slow down: start a message with `/chief-of-staff:off`. That conversation runs with no
+   gate, check or reminder of the plugin until a message starts with `/chief-of-staff:on`; other conversations keep
+   them. Only your typed message switches it: an agent's command cannot. A conversation another session started
+   receives a prompt that session wrote, so a coordinator could switch its thread off; the panel's turn log shows
+   no turns for an off conversation.
 
-Skills: `setup`, `new-project`, `ambition`, `handoff`, `specialists`, `knowledge`, `panel`.
+Skills: `setup`, `new-project`, `ambition`, `handoff`, `specialists`, `knowledge`, `panel`, `off`, `on`.
 
 ## Panel
 
@@ -373,7 +378,7 @@ What we reference or reuse as an idea:
   versioned in git, with no extra model call per response. The two can coexist; if you run both,
   every session start gets two briefings.
 - **Minimal profile.** ECC's `minimal` install profile (`manifests/install-profiles.json`) leaves out
-  its hook runtime. This package follows the same idea by default: 7 skills, 3 hook scripts that do
+  its hook runtime. This package follows the same idea by default: 9 skills, 3 hook scripts that do
   nothing outside a project folder unless you opt in, and the dispatcher off.
 - **Security scan.** ECC's AgentShield (`npx ecc-agentshield scan`, separate MIT package) scans
   `CLAUDE.md`, settings, MCP servers, hooks and agents for risky configuration. We do not bundle it.
