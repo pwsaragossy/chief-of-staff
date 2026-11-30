@@ -500,6 +500,12 @@ What is ours, with no equivalent found in ECC:
   the notes in a hook: `ls` stats every file (1.8 s for 300 notes on `/mnt/c`); test the glob instead.
 - **Background children hold pipes.** A `sleep` left by a killed watcher kept the dispatcher's output
   open for up to `COS_RUN_TIMEOUT`; watchers poll instead.
+- **Git worktrees.** A session in `<project>/.claude/worktrees/<name>` has no copy of the untracked marker, so
+  `cos_root` finds the project folder. Files git tracks (`STATE.md`, `TRACK.md` and its evidence, `design/`, the
+  screens) are read from the worktree (`cos_workdir`, `wk` in `protocol.sh`); this computer's own files (the
+  marker, `.owner-ok`, `.owner-items`, `.check-runs`, the board, the protocol log) stay in the project folder
+  (`cos_home`). The worktree link is trusted only when git's back-link names it too. A worktree session is never
+  the coordinator.
 - **Hook stdin.** `briefing.sh` reads its hook input only when stdin is not a terminal; tests feed it
   `/dev/null`.
 

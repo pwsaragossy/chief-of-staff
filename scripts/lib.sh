@@ -27,14 +27,27 @@ cos_root() {
   return 1
 }
 # cos_workdir ROOT DIR -> sets wd: the git worktree of ROOT's repository that holds DIR (a session working in
-# ROOT/.claude/worktrees/x, where the untracked marker is not, so cos_root finds ROOT), else ROOT. That session's
-# handoffs write the worktree's STATE.md, so that is the one to read. No fork: runs in every hook call
+# ROOT/.claude/worktrees/x, where the untracked marker is not, so cos_root finds ROOT), else ROOT. What git tracks
+# (STATE.md, TRACK.md and its evidence, DECISIONS.md, design/, the screens) is the worktree's copy there; what is this
+# computer's only (the marker, the owner's OKs, the protocol log) stays at ROOT (cos_home). The link is read from both
+# sides, as git keeps it: DIR's .git file names ROOT/.git/worktrees/<name>, whose gitdir file names that .git file back
+# (a .git file an agent writes in a subfolder alone does not make it a worktree). No fork: runs in every hook call
 cos_workdir() { wd=$2
   while [ -n "$wd" ] && [ "$wd" != "$1" ]; do
-    if [ -f "$wd/.git" ]; then IFS= read -r _g < "$wd/.git"
-      case $_g in "gitdir: $1/.git/worktrees/"*) return 0 ;; esac; fi
+    if [ -f "$wd/.git" ] && [ ! -L "$wd/.git" ]; then _g=; IFS= read -r _g < "$wd/.git"
+      case $_g in "gitdir: $1/.git/worktrees/"*/*|"gitdir: $1/.git/worktrees/") ;; "gitdir: $1/.git/worktrees/"*)
+        _b=; IFS= read -r _b < "${_g#gitdir: }/gitdir" 2>/dev/null; [ "$_b" = "$wd/.git" ] && return 0 ;; esac; fi
     wd=${wd%/*}; done
   wd=$1; }
+# cos_home DIR -> the folder that holds the project's own files of this computer for DIR, a project folder or its copy in
+# a worktree: the project root when DIR is the worktree copy of it (cos_workdir), or, when git tracks the marker (the
+# worktree has its own), the same folder in the main checkout if that one is a project; else DIR
+cos_home() { _h=$(cos_root "$1") && [ "$_h" != "$1" ] && cos_workdir "$_h" "$1" && [ "$wd" = "$1" ] && { printf '%s\n' "$_h"; return; }
+  _w=$1; while [ -n "$_w" ] && [ ! -e "$_w/.git" ]; do _w=${_w%/*}; done
+  if [ -n "$_w" ] && [ -f "$_w/.git" ] && [ ! -L "$_w/.git" ]; then _g=; IFS= read -r _g < "$_w/.git"; _g=${_g#gitdir: }
+    case $_g in /*/.git/worktrees/*/*) ;; /*/.git/worktrees/?*) _m=${_g%/.git/worktrees/*}; _b=; IFS= read -r _b < "$_g/gitdir" 2>/dev/null
+      [ "$_b" = "$_w/.git" ] && cos_isproj "$_m${1#"$_w"}" && { printf '%s\n' "$_m${1#"$_w"}"; return; } ;; esac; fi
+  printf '%s\n' "$1"; }
 # cos_data -> the plugin's data folder: CLAUDE_PLUGIN_DATA in a hook; in a shell the model runs (where it is not set),
 # derived from where the plugin is installed (<claude>/plugins/cache/<marketplace>/<plugin>/<version>/scripts ->
 # <claude>/plugins/data/<plugin>-<marketplace>); else ~/.cache/chief-of-staff (a copy run from a checkout)
@@ -267,7 +280,7 @@ cos_freezepaths() { LC_ALL=C sed -n 's/.*[Ff][Rr][Ee][Ee][Zz][Ee]: *//p' | LC_AL
 COS_SECRETS='sk_live_[0-9A-Za-z]{20}|rk_live_[0-9A-Za-z]{20}|_authToken=[^ ]{20}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40}|sk-[A-Za-z0-9_-]{32}|xox[baprs]-[A-Za-z0-9-]{10}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10}[.]eyJ[A-Za-z0-9_-]{10}[.]|(^|[^A-Z0-9])S[A-Z2-7]{55}([^A-Z0-9]|$)'
 # cos_fast ROOT -> true in hackathon pace (pace: fast in the marker, which only the owner can write):
 # internal work needs one specialist or the reviewer; the reviewer is for what goes outside
-cos_fast() { grep -qx 'pace: fast' "$1/.chief-of-staff" 2>/dev/null; }
+cos_fast() { grep -qx 'pace: fast' "$(cos_home "$1")/.chief-of-staff" 2>/dev/null; }
 # cos_broken ROOT PROJECT -> the time (seconds) of the latest turn of PROJECT in the last 24 h that ended without the
 # specialists, the reviewer or the track gate, and that nothing fixed since; empty when none. Fixed: a later turn of
 # the same session complied, or a later turn of any session ran a specialist and the reviewer without a violation

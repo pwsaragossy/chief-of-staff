@@ -38,6 +38,10 @@ case $in in *'"hook_event_name":"PostToolUse"'*)
       hit=; _p=$(head -n 1 "$DATA/library" 2>/dev/null) && case $_p in /?*) case $in in *"$_p"*) hit=1 ;; esac ;; esac
       [ -n "$hit" ] || exit 0 ;; esac ;; esac ;; esac
 rel=${CLAUDE_PROJECT_DIR:-$PWD}; rel=${rel#"$root"}; rel=${rel#/}
+# wk: the folder whose files git tracks for this session: the project folder, or its copy in the git worktree the session
+# works in (ROOT/.claude/worktrees/x, lib.sh cos_workdir). TRACK.md and its evidence, design/ and the screens are read
+# there; the marker, the owner's OKs, the board and the protocol log stay in the project folder ($root)
+wk=$root; [ -z "$lite" ] && { cos_workdir "$root" "${CLAUDE_PROJECT_DIR:-$PWD}"; wk=$wd; }
 # the session's library and its state; lst != 0: offline or misconfigured (library.sh where)
 if [ -n "$lite" ]; then lname=; lib=/nonexistent-library; lst=1
 else lname=$(cos_libname "$root" "${CLAUDE_PROJECT_DIR:-$PWD}"); lib=$(cos_libpath "$root" "$lname"); lst=$?; fi
@@ -143,7 +147,7 @@ case $(jget hook_event_name) in
     : > "$st/start"   # notes modified after this are the turn's notes (whatever tool or path wrote them)
     # the commit the turn starts from: a screen file put back to it is no change (screens.sh changed); a commit id,
     # never a commit time, which anyone can set
-    [ -z "$lite" ] && git -C "$root" rev-parse -q --verify HEAD > "$st/head" 2>/dev/null
+    [ -z "$lite" ] && git -C "$wk" rev-parse -q --verify HEAD > "$st/head" 2>/dev/null
     # A subagent run in the background reports back as a new prompt, so the turn that applies its report would
     # count no specialist. Such a turn is credited with the background specialists started in the last 3 hours,
     # even when the owner wrote in between; the owner's own prompt gets no credit. A notice from another plugin
@@ -261,7 +265,7 @@ $p"; fi ;;
               # jget stops at , } or a quote: trust fp only if the raw input closes the string right after it. The
               # project's own TRACK.md / DELIVERY.md, its settings and Claude's memory (an owner preference) are not deliverables
               case $in in *"\"file_path\":\"$fp\""*|*"\"file_path\": \"$fp\""*)
-                case $fp in "$root/TRACK.md"|"$root/DELIVERY.md"|*/CLAUDE.md|*/.claude/*|"$root/specialists/"*|"$root/ROUTING.md"|"$root/design/reviews/"*|"$root/design/SYSTEM.md"|"$root/design/options/"*) ctl=1 ;;
+                case $fp in "$wk/TRACK.md"|"$wk/DELIVERY.md"|*/CLAUDE.md|*/.claude/*|"$wk/specialists/"*|"$wk/ROUTING.md"|"$wk/design/reviews/"*|"$wk/design/SYSTEM.md"|"$wk/design/options/"*) ctl=1 ;;
                   # a .md inside a code repository (git, plus a build or test manifest at its top) is code or its docs,
                   # covered by its own tests: a skill, a template, docs/. Its README goes public and DECISIONS.md holds
                   # guarded decisions, so both still count; a letter or a deck outside a code repository always counts
@@ -288,7 +292,7 @@ $p"; fi ;;
     # screens: a review is checked as it is written (an incomplete one is rejected now, while the reviewer has it in
     # context); a change of screen code is recorded for the review gate, and once per turn the session is told what
     # a screen needs before the owner sees it (one JSON per hook: not on a write that already got the notice above)
-    if [ -z "$lite" ] && [ "${ok:-}" = 1 ] && sfp=$(inroot "$fp0"); then rr=$(cd "$root" && pwd -P); case $sfp in
+    if [ -z "$lite" ] && [ "${ok:-}" = 1 ] && sfp=$(inroot "$fp0"); then rr=$(cd "$wk" && pwd -P); case $sfp in
       "$rr"/design/reviews/options/*.md)   # a reference review: every link of the proposal, opened, with its verdict
         p=$(sh "$SC" optreview "$sfp") || { echo x >> "$st/rejected.count"; echo "Reference review rejected: fix ${sfp#"$rr/"} now. It needs:
 $p" >&2; exit 2; } ;;
@@ -306,9 +310,9 @@ $p" >&2; exit 2; } ;;
       "$rr"/design/reviews/*.md)
         p=$(sh "$SC" review "$sfp") || { echo x >> "$st/rejected.count"; echo "Screen review rejected: fix ${sfp#"$rr/"} now. It needs:
 $p" >&2; exit 2; } ;;
-      *) if sk=$(printf '%s' "$in" | sh "$SC" kind "$sfp"); then sh "$SC" touch "$root" "$sfp"
+      *) if sk=$(printf '%s' "$in" | sh "$SC" kind "$sfp"); then sh "$SC" touch "$wk" "$sfp"
           if [ ! -f "$st/screens" ] && [ -z "${nd:-}" ]; then : > "$st/screens"
-            ns=; sh "$SC" system "$root" "$sk" >/dev/null 2>&1; [ $? = 4 ] && ns=" This project keeps no design system yet: propose it to the owner now, before the next new screen or video (which waits for it). Copy the template to design/SYSTEM.md; for each piece, what the project already uses is one option ('## Option A (current)' with From: its file) beside 1-2 fresh references from web research; the reviewer opens every link; the owner picks."
+            ns=; sh "$SC" system "$wk" "$sk" >/dev/null 2>&1; [ $? = 4 ] && ns=" This project keeps no design system yet: propose it to the owner now, before the next new screen or video (which waits for it). Copy the template to design/SYSTEM.md; for each piece, what the project already uses is one option ('## Option A (current)' with From: its file) beside 1-2 fresh references from web research; the reviewer opens every link; the owner picks."
             [ "$sk" = video ] && what="video (a composition or a render)" || what="screen code"
             said=1; printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"chief-of-staff: this turn changes %s (%s). It follows the project design system (design/SYSTEM.md) and reaches the owner only after the independent reviewer (Role card: reviewer) compared it side by side with the references the owner picked (saved screenshots or stills of both) and wrote design/reviews/<YYYY-MM-DD HHMM> <name>.md with Verdict: pass, References: and Side by side:. Showing it before a passing review (an Artifact, a file sent, a link or a localhost address in the answer) is blocked.%s"}}\n' "$what" "$(printf '%s' "${sfp#"$rr/"}" | tr -d '"\\\000-\037')" "$ns"
           fi
@@ -343,17 +347,17 @@ $p" >&2; exit 2; } ;;
         [ -n "$project" ] || exit 0
         case $(jget action) in ''|publish) ;; *) exit 0 ;; esac
         # a page or file that carries references the reviewer has not cleared does not reach the owner either
-        ul=$(sh "$SC" unreviewed "$root" 2>/dev/null)
+        ul=$(sh "$SC" unreviewed "$wk" 2>/dev/null)
         if [ -n "$ul" ]; then
           case $in in *'\u'*|*'\/'*) echo "Blocked by chief-of-staff: references in design/options/ are not cleared by the independent reviewer yet, and this call names its file with JSON escapes the check cannot read. Write the path plainly, or run the reviewer first. $SYSTEM_HOW" >&2; exit 2 ;; esac
           printf '%s' "$in" | grep -Eo '"[^"]+\.[A-Za-z0-9]{1,5}"' | tr -d '"' | while IFS= read -r f; do
-            case $f in /*) ;; *) f="$root/$f" ;; esac; [ -f "$f" ] || continue
+            case $f in /*) ;; *) f="$wk/$f" ;; esac; [ -f "$f" ] || continue
             for u in $ul; do grep -qF "$u" "$f" 2>/dev/null || continue
               echo "Blocked by chief-of-staff: ${f#"$root/"} shows the owner a reference the independent reviewer has not cleared ($u): the owner sees only references whose reviewer opened every link and passed them (design/reviews/options/, newer than the proposal). Run the reviewer first. $SYSTEM_HOW" >&2; exit 2; done
           done || exit 2
         fi
         case $(printf '%s' "$in" | tr 'A-Z' 'a-z') in *.html\"*|*.htm\"*|*.png\"*|*.jpg\"*|*.jpeg\"*|*.webp\"*|*.gif\"*|*.avif\"*|*.svg\"*|*.pdf\"*|*.mp4\"*|*.mov\"*|*.webm\"*|*.m4v\"*|*.mkv\"*) ;; *) exit 0 ;; esac
-        why=$(sh "$SC" state "$root") && exit 0
+        why=$(sh "$SC" state "$wk") && exit 0
         echo "Blocked by chief-of-staff: the project's screens are not cleared to reach the owner: $why
 $REVIEW_HOW" >&2
         exit 2 ;;
@@ -375,10 +379,10 @@ $REVIEW_HOW" >&2
             fi
             # opening a page or a local server in the owner's browser (open, xdg-open, start) is showing the screen
             # ponytail: a word list, not a shell parser; the Artifact and SendUserFile blocks are the hard part
-            rl=$(cd "$root" && pwd -P | tr 'A-Z' 'a-z')
+            rl=$(cd "$wk" && pwd -P | tr 'A-Z' 'a-z')
             if [ -n "$project" ] && printf '%s' "$lc" | grep -Eq '(^|[^a-z0-9_.-])(open|xdg-open|gio +open|start|sensible-browser|x-www-browser|firefox|chromium|google-chrome|webbrowser|open +location|osascript)([^a-z0-9_.-]|$)' &&
               printf '%s' "$lc" | grep -Eq "localhost|127\\.[0-9]|0\\.0\\.0\\.0|\\[::1?\\]|https?://(10\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|[^/\"]*\\.local([:/\"]|$))|\\.html?([^a-z]|$)|\\.(png|jpe?g|webp|gif|avif|svg|pdf|mp4|mov|webm|m4v|mkv)([^a-z0-9]|$)|$(printf '%s' "$rl" | sed 's/[][\\.*^$+?(){}|]/\\\\&/g')"; then
-              why=$(sh "$SC" state "$root") || { echo "Blocked by chief-of-staff: this opens a screen for the owner, and the project's screens are not cleared to reach the owner: $why
+              why=$(sh "$SC" state "$wk") || { echo "Blocked by chief-of-staff: this opens a screen for the owner, and the project's screens are not cleared to reach the owner: $why
 $REVIEW_HOW" >&2; exit 2; }
             fi
             # ponytail: a word list, not a shell parser; the files are also read-only on disk.
@@ -580,7 +584,7 @@ WS
              # (a block, not a reminder: screens can be built over several turns, and a turn-end push lets go on the
              # second stop). Mockups under design/ are the designer's. A path with .. parts is blocked further below
              if sfp=$(inroot "$fp") && sk=$(printf '%s' "$in" | sh "$SC" kind "$sfp"); then
-               why=$(sh "$SC" gate "$root" "$sfp" "$sk") || [ $? != 1 ] || {
+               why=$(sh "$SC" gate "$wk" "$sfp" "$sk") || [ $? != 1 ] || {
                  [ "$sk" = video ] && what="video code (a composition or a render)" || what="screen code"
                  tr=; case $why in *"in TRACK.md"*) tr="
 The design item of TRACK.md: run the designer as a subagent ('Role card: designer'): fresh web research first, then 1-2 real apps the screens follow (name, link, a saved screenshot of each), and the design: flows, every state (empty, loading, error, first use), tokens, and mockups under design/. Close the item with that file as evidence: it holds a 'References:' section (the apps, with links) and a 'Library:' line. If this file is not a screen of the product (a deck, a report), write the product's screen paths on the item: '| screens: <path pattern>, <path pattern>'." ;; esac
@@ -697,11 +701,11 @@ $lgaps
 Fix each note (format: $lib/templates/note.md). When a new note is better than an old one, or merges several, retire the old: sh \"$L\" retire <old-id> <new-id> \"<why it lost>\". Valid alternatives stay: write [[id]] coexists (reason)."
     gaps=
     if [ -n "$project" ]; then
-      gaps=$(cos_limit 1.5 sh "$(dirname "$0")/track.sh" check "$pdir") || [ $? != 124 ] ||
-        { gaps=; slow "track.sh check did not finish in time (slow disk): run sh \"$(dirname "$0")/track.sh\" check $pdir and close what it lists."; }
+      gaps=$(cos_limit 1.5 sh "$(dirname "$0")/track.sh" check "$wk") || [ $? != 124 ] ||
+        { gaps=; slow "track.sh check did not finish in time (slow disk): run sh \"$(dirname "$0")/track.sh\" check \"$wk\" and close what it lists."; }
       gaps=$(printf '%s\n' "$gaps" | head -n 20 | grep .)
     fi
-    [ -n "$gaps" ] && reason="${reason:+$reason }Track gate (${pdir#"$root/"}/TRACK.md) not met:
+    [ -n "$gaps" ] && reason="${reason:+$reason }Track gate ($wk/TRACK.md) not met:
 $gaps
 Close each item with its proof file (evidence: path relative to the project folder), mark it [-] with why: when it does not apply, or move stage: back. A stage passes only when every item is closed."
     sgaps=
@@ -709,29 +713,29 @@ Close each item with its proof file (evidence: path relative to the project fold
       # screen code a shell command changed this turn (a heredoc, sed -i, a script): recorded like an Edit, and held
       # to the design gate the Edit tool meets before it writes
       if [ -f "$st/start" ]; then
-        chg=$(cos_limit 1 sh "$SC" changed "$root" "$st/start" "$st/head") || chg=
+        chg=$(cos_limit 1 sh "$SC" changed "$wk" "$st/start" "$st/head") || chg=
         held=$(printf '%s\n' "$chg" | while IFS= read -r f; do [ -n "$f" ] || continue
           w=$(sh "$SC" gate "$root" "$f") || [ $? != 1 ] || printf '%s (%s) ' "${f#"$root/"}" "$w"; done)
         [ -n "$held" ] && sgaps="This turn changed screen or video code by a shell command while its design is not done: $held. Undo those changes (git checkout -- <file>) or keep them only under design/ as mockups. $SYSTEM_HOW A design item of TRACK.md closes with the designer's file as evidence (a 'References:' section and a 'Library:' line)."
         # a screen review is the independent reviewer's: one written this turn with no reviewer subagent run (here or
         # in the background in the last 3 hours) is made void, so it never clears a screen
         # a proposal written in a turn that ran no web research is void: it came from the library or memory
-        if [ ! -f "$st/web" ]; then op=$(find "$root/design/options" -name '*.md' -type f -cnewer "$st/start" 2>/dev/null)
+        if [ ! -f "$st/web" ]; then op=$(find "$wk/design/options" -name '*.md' -type f -cnewer "$st/start" 2>/dev/null)
           [ -n "$op" ] && { printf '%s\n' "$op" | while IFS= read -r f; do grep -qi '^void:' "$f" || printf '\nVoid: written without fresh web research in its turn (%s)\n' "$(date '+%F %H:%M')" >> "$f"; done
             sgaps="${sgaps:+$sgaps }A proposal in design/options/ was written this turn without a web search, so it is void. $SYSTEM_HOW"; }
         fi
-        rv=$(find "$root/design/reviews" -name '*.md' -type f -cnewer "$st/start" 2>/dev/null)
+        rv=$(find "$wk/design/reviews" -name '*.md' -type f -cnewer "$st/start" 2>/dev/null)
         if [ -n "$rv" ] && [ "$reviewers" -lt 1 ] && ! awk -v now="$(date +%s)" '$2 == "reviewer" && now - $1 < 10800 { f = 1 } END { exit !f }' "$st.bg" 2>/dev/null; then
           printf '%s\n' "$rv" | while IFS= read -r f; do grep -qi '^void:' "$f" || printf '\nVoid: written without the independent reviewer subagent (%s)\n' "$(date '+%F %H:%M')" >> "$f"; done
           sgaps="${sgaps:+$sgaps }A screen review in design/reviews/ was written this turn without the independent reviewer subagent, so it is void. $REVIEW_HOW"
         fi
       fi
       # references shown to the owner before the reviewer opened every one of them
-      ul=$(sh "$SC" unreviewed "$root" 2>/dev/null | while IFS= read -r u; do [ -n "$u" ] && case $in in (*"$u"*) printf '%s ' "$u" ;; esac; done)
+      ul=$(sh "$SC" unreviewed "$wk" 2>/dev/null | while IFS= read -r u; do [ -n "$u" ] && case $in in (*"$u"*) printf '%s ' "$u" ;; esac; done)
       [ -n "$ul" ] && sgaps="${sgaps:+$sgaps }This answer shows the owner references the independent reviewer has not cleared ($ul): the owner sees only references whose reviewer opened every link and passed them (design/reviews/options/, newer than the proposal). Run the reviewer, then show the options again."
       # a screen or a video pointed at the owner (a localhost address, a page, a screenshot, a video) before its review passed
       if printf '%s' "$in" | grep -Eqi 'localhost:[0-9]|127\.0\.0\.1|0\.0\.0\.0:[0-9]|\.html?([^a-z]|$)|\.(png|jpe?g|webp|gif|avif|svg|pdf|mp4|mov|webm|m4v|mkv)([^a-z0-9]|$)|screenshot'; then
-        w=$(sh "$SC" state "$root") || sgaps="${sgaps:+$sgaps }This answer points at a screen, and the project's screens are not cleared to reach the owner: $w
+        w=$(sh "$SC" state "$wk") || sgaps="${sgaps:+$sgaps }This answer points at a screen, and the project's screens are not cleared to reach the owner: $w
 $REVIEW_HOW Then rewrite the answer: a screen that failed is not shown."
       fi
       [ -n "$sgaps" ] && reason="${reason:+$reason }$sgaps"

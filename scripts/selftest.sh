@@ -1155,4 +1155,21 @@ chmod -R u+w "$PF" 2>/dev/null; rm -rf "$PF"; chmod u+w "$REG" 2>/dev/null; rm -
 check "screens: no screen code before its design, no screen to the owner before its side-by-side review (tests/screens.sh)" 'o=$(sh "$here/../tests/screens.sh" 2>&1) || { printf "%s\n" "$o" | grep "^FAIL"; false; }'
 check "the owner's words hold: approved work stays intact, a drop is recorded at once, a large task counts its deliverables, a grant keeps its package from stage 1 (tests/owner-words.sh)" 'o=$(sh "$here/../tests/owner-words.sh" 2>&1) || { printf "%s\n" "$o" | grep "^FAIL"; false; }'
 check "design system: the owner picks each piece from 2-3 recent references the reviewer opened before screens or videos are built (tests/design-system.sh)" 'o=$(sh "$here/../tests/design-system.sh" 2>&1) || { printf "%s\n" "$o" | grep "^FAIL"; false; }'
+# a session in a git worktree of a project (ROOT/.claude/worktrees/x, where the untracked marker is not): what git
+# tracks is the worktree's copy, what is this computer's only (the owner's OKs) stays in the project folder
+WT=$(cd "$(mktemp -d)" && pwd -P); WP="$WT/Proj"; mkdir -p "$WP"; git -C "$WP" init -q
+CLAUDE_PLUGIN_DATA="$WT/data" sh "$here/project.sh" init "$WP" >/dev/null; printf '/.chief-of-staff\n/.claude/\n/.protocol.log\n' >> "$WP/.gitignore"
+printf -- '---\nstage: 1\n---\n## Stage 1: Plan\n- [x] scope | Scope | card: product | needs: - | owner: ok | evidence: scope.md\n- [ ] build | Build | card: engineer | needs: scope | evidence:\n' > "$WP/TRACK.md"
+echo "Scope: yes" > "$WP/scope.md"; wg() { git -C "$WP" -c user.name=t -c user.email=t@t "$@" >/dev/null 2>&1; }; wg add -A; wg commit -qm init
+CLAUDE_PLUGIN_DATA="$WT/data" CLAUDE_PROJECT_DIR="$WP" sh "$here/track.sh" ok "$WP" scope yes >/dev/null
+wg worktree add -q "$WP/.claude/worktrees/x" -b x; WW="$WP/.claude/worktrees/x"
+sed -i.bak 's/^- \[ \] build \(.*\)evidence:$/- [x] build \1evidence: build.md/' "$WW/TRACK.md"; echo built > "$WW/build.md"
+wh() { printf '%s' "$1" | CLAUDE_PLUGIN_DATA="$WT/data" CLAUDE_PROJECT_DIR="$2" sh "$here/protocol.sh" 2>&1; }
+check "worktree: the turn-end track gate of a session in a worktree reads the worktree's TRACK.md and evidence" 'o=$(wh "$(ev Stop ",\"stop_hook_active\":false")" "$WW"); printf "%s" "$o" | grep -q "Track gate ($WW/TRACK.md)" && printf "%s" "$o" | grep -q "every item up to it is closed"'
+check "worktree: the owner OK recorded in the project folder holds in its worktree copy" '! CLAUDE_PLUGIN_DATA="$WT/data" sh "$here/track.sh" check "$WW" | grep -q "owner.s OK" && [ ! -e "$WW/.owner-ok" ] && [ "$(cos_home "$WW")" = "$WP" ] && [ "$(cos_home "$WP")" = "$WP" ]'
+check "worktree: a .git file an agent writes in a subfolder does not make it a worktree" '( mkdir -p "$WP/sub"; printf "gitdir: %s/.git/worktrees/x\n" "$WP" > "$WP/sub/.git"; cos_workdir "$WP" "$WP/sub"; r=$wd; rm -rf "$WP/sub"; [ "$r" = "$WP" ] )'
+check "worktree: a session in a worktree is not the coordinator: it cannot ask the owner" '[ "$(printf "{}" | CLAUDE_PLUGIN_DATA="$WT/data" CLAUDE_PROJECT_DIR="$WW" sh "$here/ask-guard.sh" >/dev/null 2>&1; echo $?)" = 2 ]'
+check "worktree: hackathon pace and the settings check read the project folder's marker" '( chmod u+w "$WP/.chief-of-staff"; echo "pace: fast" >> "$WP/.chief-of-staff"; cos_fast "$WW" )'
+check "worktree: when git tracks the marker, the worktree's own copy still reads the owner OKs of the project folder" '( wg rm -q --cached .gitignore; sed -i.bak "/chief-of-staff/d" "$WP/.gitignore"; wg add -f .chief-of-staff .gitignore; wg commit -qm m; wg worktree add -q "$WT/y" -b y; [ -f "$WT/y/.chief-of-staff" ] && [ "$(cos_home "$WT/y")" = "$WP" ] && ! CLAUDE_PLUGIN_DATA="$WT/data" sh "$here/track.sh" check "$WT/y" | grep -q "owner.s OK" )'
+rm -rf "$WT"
 [ $fail = 0 ] && echo "selftest: all passed" || { echo "selftest: FAILED"; exit 1; }
