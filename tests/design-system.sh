@@ -169,6 +169,12 @@ check "an edit of a video the project already has goes on, with the advice to pr
 printf '<div data-composition-id="n">' > "$E/video/staged.html"; git -C "$E" add video/staged.html
 check "a new video only staged with git add is still new" '[ "$(rc "$(w "$E/video/staged.html" "<div data-composition-id=\\\"n\\\">")" "$E")" = 2 ]'
 check "a new render waits too" '[ "$(rc "$(w "$E/video/next.mp4" "x")" "$E")" = 2 ]'
+# one project, areas in their own git repos inside it (an app repo nested in the project folder): a file that area's
+# repo already holds is an existing file, not a new one; a file no repo holds is still new
+mkdir -p "$E/web/src"; printf '<div>verify</div>' > "$E/web/src/Verify.tsx"
+git -C "$E/web" init -q && git -C "$E/web" add src/Verify.tsx && git -C "$E/web" -c user.name=t -c user.email=t@t commit -qm area
+check "an edit of a screen its area's own repo already holds goes on" '[ "$(rc "$(w "$E/web/src/Verify.tsx" "<div>v2</div>")" "$E")" = 0 ]'
+check "a new screen in an area's own repo still waits for the proposal" '[ "$(rc "$(w "$E/web/src/New.tsx" "<div>new</div>")" "$E")" = 2 ]'
 cp "$E/.chief-of-staff" "$T/e.bak"; chmod u+w "$E/.chief-of-staff"; printf 'design-system: off\n' >> "$E/.chief-of-staff"
 check "the owner may turn the design system off for a project (design-system: off in its settings)" '[ "$(rc "$(w "$E/video/next.html" "<div data-composition-id=\\\"n\\\">")" "$E")" = 0 ]'
 cp "$T/e.bak" "$E/.chief-of-staff"

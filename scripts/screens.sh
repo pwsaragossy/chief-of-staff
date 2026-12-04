@@ -41,10 +41,15 @@ US=$(printf '\037')
 # a reference is at most this many months older than the research that found it (the owner's setting, else 6)
 # the owner's setting design-system: off keeps a project without a design system (only TRACK.md design items hold it)
 dsoff() { grep -qsi '^design-system: *off *$' "$(cos_home "$1")/.chief-of-staff"; }   # the marker: never in a worktree's copy
-# isnew FILE: a screen or video that is new: not on disk yet, or not in the project's last commit (git add alone does
-# not make it old). ponytail: a project without git counts its files on disk as existing
-isnew() { [ -e "$1" ] || return 0; git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || return 1
-  ! git -C "$dir" cat-file -e "HEAD:${1#"$dir/"}" 2>/dev/null; }
+# isnew FILE: a screen or video that is new: not on disk yet, or not in the last commit of the repo that holds it (git
+# add alone does not make it old). The repo is the file's own: one project may keep its areas in their own repos inside
+# its folder, and the project folder's repo does not track those files. ponytail: no repo counts files on disk as existing
+isnew() { [ -e "$1" ] || return 0
+  _d=$(cd "$(dirname "$1")" 2>/dev/null && pwd -P) || return 0
+  _g=$(git -C "$_d" rev-parse --show-toplevel 2>/dev/null) || return 1
+  _g=$(cd "$_g" && pwd -P)
+  _r=${_d#"$_g"}; _r=${_r#/}
+  ! git -C "$_g" cat-file -e "HEAD:${_r:+$_r/}${1##*/}" 2>/dev/null; }
 months() { _m=$(sed -n 's/^refs-max-months: *\([0-9][0-9]*\) *$/\1/p' "$(cos_home "$1")/.chief-of-staff" 2>/dev/null | head -n 1); echo "${_m:-6}"; }
 
 # isui FILE: by extension; a script or native source counts when it uses a UI framework (new text or file on disk)

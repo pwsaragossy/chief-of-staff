@@ -134,6 +134,8 @@ mutate "a redirect passes as an opened link" scripts/screens.sh "$DS" \
   'case $sc in 2??) false' 'case $sc in [23]??) false'
 mutate "a new screen in a project with no design system goes through" scripts/screens.sh "$DS" \
   'isnew "$3" && { hit=1;' 'false && { hit=1;'
+mutate "a screen its area's own repo holds counts as new" scripts/screens.sh "$DS" \
+  '_g=$(git -C "$_d" rev-parse --show-toplevel' '_g=$(git -C "$dir" rev-parse --show-toplevel'
 mutate "the current option's From: may name no file" scripts/screens.sh "$DS" \
   'else if ((getline x < (root "/" fr[i])) < 0) p = p' 'else if (0) p = p'
 mutate "two current options pass" scripts/screens.sh "$DS" \
