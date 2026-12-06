@@ -84,8 +84,10 @@ EOS
 [ $mode = cards ] && { cards; exit 0; }
 allcards=$(cards)
 
-# a project folder is one project, and every card on its board is its card
-set -- "$root/STATE.md"
+# a project folder is one project, and every card on its board is its card; called on its copy in a git worktree
+# (a feature branch), STATE.md and TRACK.md are that copy's (cos_workdir), the rest stays the root's
+cos_workdir "$root" "${1:-$PWD}"
+set -- "$wd/STATE.md"
 for s in "$@"; do
   [ -f "$s" ] || continue
   d=$(dirname "$s"); p=$(basename "$d")
