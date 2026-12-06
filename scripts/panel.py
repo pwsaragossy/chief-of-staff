@@ -393,13 +393,36 @@ def board_view(b):
     return out_rows or [dict(blank, color="green", reason="No open cards")], cards
 
 
+def worktrees(root):
+    """The project's other git worktrees with a TRACK.md (feature branches), as (path, branch)."""
+    try:
+        out = subprocess.run(["git", "-C", root, "worktree", "list", "--porcelain"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found, path = [], None
+    for line in out.splitlines():
+        if line.startswith("worktree "):
+            path = line[9:]
+        elif line.startswith("branch ") and path and os.path.realpath(path) != os.path.realpath(root):
+            if os.path.isfile(os.path.join(path, "TRACK.md")):
+                found.append((path, line[7:].replace("refs/heads/", "", 1)))
+    return found
+
+
 def root_projects(root):
-    """The project, cards and tasks of one project folder."""
-    view = root
+    """The project, cards and tasks of one project folder, plus one entry per worktree that keeps its own TRACK.md."""
+    projects = []
+    for view, branch in [(root, "")] + worktrees(root):
+        projects += view_projects(root, view, branch)
+    return projects, *root_cards(root)
+
+
+def view_projects(root, view, branch):
     projects = []
     for line in rows(sh("health.sh", view)):
         f = (line.split(US) + [""] * 18)[:18]
         slug, color, reason, stage, stages, closed, total, delivery, delivered, baseline, baseline_delivery, deadline, member, target, check, runs, why, out = f
+        slug = branch or slug
         # every reason, red first, each "red <text>" or "yellow <text>"; an older health.sh gives only the first
         reasons = [{"color": r.split(" ", 1)[0], "text": r.split(" ", 1)[1]} for r in why.split("\x1e") if r.split(" ", 1)[0] in ("red", "yellow") and " " in r]
         pdir = view
@@ -426,6 +449,11 @@ def root_projects(root):
             "reasons": reasons or ([{"color": color, "text": reason}] if color != "green" else []),
             "outside": outside(out), "decisions": decisions(pdir), "files": files(root, root),
         })
+    return projects
+
+
+def root_cards(root):
+    view = root
     cards = []  # what waits on the owner, from health.sh (the one place that times and colors it)
     for line in rows(sh("health.sh", "cards", view)):
         f = (line.split(US) + [""] * 14)[:14]
@@ -434,7 +462,7 @@ def root_projects(root):
             cards.append({"title": f[1], "project": f[2] or os.path.basename(root), "member": f[4], "color": f[5], "waited": int(f[6] or 0),
                           "limit": f[7], "questions": [q for q in qs if q], "deputy": f[11], "size": f[12],
                           "ages": [int(a) if i < len(ages) and (a := ages[i]).isdigit() else None for i, q in enumerate(qs) if q]})
-    return projects, cards, tasks(view)
+    return cards, tasks(view)
 
 
 def snapshot(roots, libname="personal", boards=()):
