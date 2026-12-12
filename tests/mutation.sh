@@ -97,7 +97,9 @@ mutate "a reviewer of hours ago counts" scripts/protocol.sh "$SR" '$2 == me || n
 mutate "a reviewer counts for what was written before it started" scripts/protocol.sh "$SR" 'if (on[i] && m >= s[i])' 'if (on[i])'
 mutate "a shared file counts only for the newest review that names it" scripts/screens.sh "$SR" '(o ? names(o, cf[i]) : !co[i])' '(co[i] == o)'
 mutate "a shared script no review names is ignored" scripts/screens.sh "$SR" '|| (cs[i] && !co[i])' ''
-mutate "the change log drops a screen" scripts/screens.sh "$SR" '{ l[$2] = $0; n[$2] = NR }' '{ l[1] = $0; n[1] = NR }'
+mutate "the change log drops a screen" scripts/screens.sh "$SR" '{ l[$2] = $0; m[$2] = $1 + 0 } { n[$2] = NR }' '{ l[1] = $0; n[1] = NR }'
+mutate "the change log keeps the last date, not the newest" scripts/screens.sh "$SR" '!($2 in l) || $1 + 0 >= m[$2] {' '{'
+mutate "reviews that cannot be read clear every screen" scripts/screens.sh "$SR" '"$JUDGE") && [ -n "$tab" ] &&' '"$JUDGE"); [ -n "$tab" ] &&'
 mutate "the reviews are checked one at a time and late" scripts/screens.sh "$SR" 'xargs -0 -n 3 -P 8' 'sleep 3; xargs -0 -n 3 -P 1'
 mutate "a reviewer still running is not recorded" scripts/protocol.sh "$SR" '[ -n "$project" ] && ran start' 'true'
 mutate "every screen is checked when one is named" scripts/protocol.sh "$SR" 'state "$wk" "$@"; _x=$?' 'state "$wk"; _x=$?'
@@ -114,6 +116,9 @@ mutate "a review that names no screen clears a new one" scripts/screens.sh "$SR"
 mutate "a newer failed review that names no screen is ignored" scripts/screens.sh "$SR" 'if [ "$newer" = 1 ] &&' 'if false &&'
 mutate "a picture changed after its review passes" scripts/screens.sh "$SR" '&& ! [ "$dir/$f" -nt "$r" ]' ''
 mutate "a stylesheet beside the screen does not count" scripts/screens.sh "$SR" '(!sd[k] && beside(sf[k], cf[i]))' '0'
+mutate "xargs runs with nothing to check" scripts/screens.sh "$SR" '[ -z "$mine" ] || why=' 'why='
+mutate "a component sent with a cleared screen passes" scripts/protocol.sh "$SR" 'done; exit 1; } && _l= ;;' 'done; exit 1; } ;;'
+mutate "a local address beside a cleared screen passes" scripts/protocol.sh "$SR" '(127|10|192\.168|' '(127\.0\.0|'
 DS="design system: the owner picks each piece from 2-3 recent references the reviewer opened before screens or videos are built"
 mutate "an open design-system piece lets screen code through" scripts/screens.sh "$DS" \
   '[ $sr = 1 ] && why="$sw. "' ':'

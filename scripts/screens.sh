@@ -397,7 +397,7 @@ $v
     [ -n "$dir" ] && [ -n "${3:-}" ] || exit 1
     l=$(log); mkdir -p "${l%/*}"; printf '%s\t%s\n' "$(mtime "$3")" "$3" >> "$l"
     # one line per file, its last change, is what the review gate reads: a busy screen must not push another one out
-    [ "$(wc -l < "$l")" -gt 2400 ] && { awk -F '\t' '{ l[$2] = $0; n[$2] = NR } END { for (f in l) print n[f] "\t" l[f] }' "$l" | sort -n | cut -f 2- | tail -n 2000 > "$l.$$" && mv -f "$l.$$" "$l"; }
+    [ "$(wc -l < "$l")" -gt 1000 ] && { awk -F '\t' '!($2 in l) || $1 + 0 >= m[$2] { l[$2] = $0; m[$2] = $1 + 0 } { n[$2] = NR } END { for (f in l) print n[f] "\t" l[f] }' "$l" | sort -n | cut -f 2- | tail -n 800 > "$l.$$" && mv -f "$l.$$" "$l"; }
     exit 0 ;;
   changed)
     [ -f "${3:-}" ] || exit 0
@@ -479,8 +479,9 @@ EOF
     all=$(printf '%s\n' "$tab" "$chg" "$shown")
     # macOS takes an accent spelled in one character or in two as the same name: compare one spelling
     n=$(printf '%s\n' "$all" | iconv -f UTF-8-MAC -t UTF-8 2>/dev/null) && [ -n "$n" ] && all=$n
-    verdicts=$(printf '%s\n' "$all" | awk -F "$US" "$JUDGE")
-    [ -n "$verdicts" ] || [ -z "$shown" ] || { echo "the review of what is shown could not be read"; exit 1; }
+    # a step that fails, or reads nothing from reviews that are there, clears no screen
+    verdicts=$(printf '%s\n' "$all" | awk -F "$US" "$JUDGE") && [ -n "$tab" ] && { [ -n "$verdicts" ] || [ -z "$shown" ]; } ||
+      { echo "the reviews in design/reviews/ could not be read"; exit 1; }
     old=$(printf '%s\n' "$tab" | awk -F "$US" '$4 == "" { r[++n] = $3; next } { n = 0 } END { for (i = 1; i <= n; i++) print r[i] }')   # older than any review that names its screens
     r0=$(printf '%s\n' "$rvs" | head -n 1); scoped=$(printf '%s\n' "$tab" | awk -F "$US" '$4 != "" { print 1; exit }')
     u0=$(printf '%s\n' "$tab" | awk -F "$US" '$4 == "" { print $3; exit }')
@@ -489,9 +490,10 @@ EOF
       why=$(answers "$r0" 0 "" "$n") || { printf '%s\n' "$why"; exit 1; }
       [ -n "$scoped$verdicts" ] || exit 0; fi
     # the screens with a review of their own, several at a time: the hook that asks has a few seconds
-    printf '%s\n' "$verdicts" | awk -F "$US" '$2 != "" { printf "%s%c%s%c%s%c", $2, 0, $3, 0, ($4 == "" ? "-" : $4), 0 }' > "$l.$$.own"
-    why=$(xargs -0 -n 3 -P 8 sh "$0" own "$dir" < "$l.$$.own"); x=$?; rm -f "$l.$$.own"
-    [ $x = 0 ] || { printf '%s\n' "${why:-a review could not be read}"; exit 1; }
+    # (never with nothing to check: GNU xargs then runs its command once, with no review)
+    mine=$(printf '%s\n' "$verdicts" | awk -F "$US" '$2 != "" { print $2; print $3; print ($4 == "" ? "-" : $4) }')
+    [ -z "$mine" ] || why=$(printf '%s\n' "$mine" | tr '\n' '\0' | xargs -0 -n 3 -P 8 sh "$0" own "$dir") ||
+      { printf '%s\n' "${why:-a review could not be read}"; exit 1; }
     while IFS=$US read -r newer r last lf f; do
       [ -n "$newer" ] || continue
       # a review that names no screen holds every screen while it is newer and did not pass; it clears only what no

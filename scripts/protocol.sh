@@ -91,13 +91,18 @@ shownstate() {
   _l=; _cwd=$(jget cwd); _wr=$(cd "$wk" && pwd -P); set --
   case $in in *'\u'*|*'\/'*) ;; *) case $(jget hook_event_name) in
     Stop) _m=$(printf '%s' "$in" | sed -nE 's/.*"last_assistant_message" *: *"(([^"\\]|\\.)*)".*/\1/p' | head -n 1 | sed -E 's/\\[nrt"]/ /g; s/\[[^][]*\]\(/ (/g')
-      printf '%s' "$_m" | grep -Eqi 'localhost|127\.0\.0\.1|0\.0\.0\.0|screenshot' ||
+      printf '%s' "$_m" | grep -Eqi 'localhost|(^|[^0-9.])(127|10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]|0\.0\.0\.0|\[::1?\]|[a-z0-9]\.local([^a-z0-9]|$)|screenshot' ||
         _l=$(printf '%s' "$_m" | grep -oiE "[^][ ()\`\"'<>|,;*]+$SHOWN([^A-Za-z0-9]|\$)" | sed -E 's/[^A-Za-z0-9]$//') ;;
     *) if [ "$(jget tool_name)" = Bash ]; then
         _l=$(printf '%s' "$in" | sed -nE 's/.*"command" *: *"(([^"\\]|\\.)*)".*/\1/p' | head -n 1 |
           grep -E '^ *(open|xdg-open)( +(/[A-Za-z0-9._/@+-]+|\\"/[^"\\$`]+\\"))+ *$' | sed -E 's/^ *(open|xdg-open) +//; s/\\"/"/g' | grep -oE '"[^"]+"|[^ "]+' | tr -d '"')
       else case $in in *'"root"'*) ;; *)
-        _l=$(printf '%s' "$in" | grep -oE '"([^"\\]|\\.)*"' | sed 's/^"//; s/"$//' | grep -iE "$SHOWN\$") ;; esac; fi ;; esac ;; esac
+_j=$(printf '%s' "$in" | grep -oE '"([^"\\]|\\.)*"' | sed 's/^"//; s/"$//')
+        _l=$(printf '%s\n' "$_j" | grep -iE "$SHOWN\$")
+        # anything else of the project in the same call (a folder, a component, a zip) may hold any screen
+        printf '%s\n' "$_j" | grep -viE "$SHOWN\$" | { while IFS= read -r _s; do
+          case $_s in /*) ;; */*|*.*) [ -d "$_cwd" ] || { case $_s in */*) exit 0 ;; esac; continue; }; _s=$_cwd/$_s ;; *) continue ;; esac
+          [ "$_s" != "$_cwd" ] && [ -e "$_s" ] && case $(realp "$_s") in "$_wr"/*) exit 0 ;; esac; done; exit 1; } && _l= ;; esac; fi ;; esac ;; esac
   while IFS= read -r _s; do [ -n "$_s" ] || continue
     case $_s in *\\*) set --; break ;; /*) ;; *) [ -d "$_cwd" ] || { set --; break; }; _s=$_cwd/$_s ;; esac
     _s=$(realp "$_s"); case $_s in "$_wr"/*) [ -f "$_s" ] && { set -- "$@" "$_s"; continue; } ;; esac

@@ -172,6 +172,9 @@ check "own review: a call that also names what cannot be read is blocked" '[ "$(
 check "own review: a shell open of the cleared file passes; of the failed one, of an address, or with anything else in the command, not" '[ "$(rc "$(bash_ "open $V/y/index.html")" "$V")" = 0 ] && [ "$(rc "$(bash_ "open $V/x/index.html")" "$V")" = 2 ] && [ "$(rc "$(bash_ "open http://localhost:3000")" "$V")" = 2 ] && [ "$(rc "$(bash_ "open $V/y/index.html; open http://localhost:3000")" "$V")" = 2 ]'
 sleep 1; turn m2 "$V"   # a new turn: these reviews stand for the reviewer's
 check "own review: an answer that links the cleared screen ends; the failed one, or an address, does not" '! h "$(ans "Veja [index.html](y/index.html).")" "$V" 2>&1 | grep -q "points at a screen" && h "$(ans "Veja y/index.html e x/index.html")" "$V" 2>&1 | grep -q "points at a screen" && h "$(ans "y/index.html em localhost:3000")" "$V" 2>&1 | grep -q "points at a screen"'
+check "own review: an answer that links the cleared screen and gives a local address does not end" 'for a in http://192.168.0.4:3000 10.0.0.5:3000 http://127.0.1.1:80 http://app.local:3000 "http://[::1]:5173"; do h "$(ans "y/index.html em $a")" "$V" 2>&1 | grep -q "points at a screen" || { echo "passed: $a"; false; break; }; done'
+mkdir -p "$V/x/kit"; echo x > "$V/x/Card.jsx"
+check "own review: a call that also sends a component, or a folder, waits for every screen; words do not count" '[ "$(rc "$(sendall "\"$V/y/index.html\",\"$V/x/Card.jsx\"")" "$V")" = 2 ] && [ "$(rc "$(sendall "\"$V/y/index.html\",\"$V/x/kit\"")" "$V")" = 2 ] && [ "$(rc "$(sendall "\"$V/y/index.html\",\"x/kit\"")" "$V")" = 2 ] && [ "$(rc "$(ev PreToolUse ",\"cwd\":\"$V/y\",\"tool_name\":\"SendUserFile\",\"tool_input\":{\"files\":[\"$V/y/index.html\"],\"caption\":\"Tela nova. Veja a/b.\"}")" "$V")" = 0 ]'
 check "own review: a picture follows the screens of the review that compares it" '[ "$(rc "$(send "$V/design/reviews/shots/a.png")" "$V")" = 0 ] && [ "$(rc "$(send "$V/design/reviews/shots/c.png")" "$V")" = 2 ] && [ "$(rc "$(send "$V/design/reviews/shots/old.png")" "$V")" = 2 ]'
 echo new > "$V/design/reviews/shots/a.png"
 check "own review: a picture saved again after its review is not the one the reviewer saw" '[ "$(rc "$(send "$V/design/reviews/shots/a.png")" "$V")" = 2 ]'
@@ -218,7 +221,12 @@ fi
 chg "Tela, Um/a b.html" 202601010300
 l=$CLAUDE_PLUGIN_DATA/screens-$(printf '%s' "$V" | cksum | cut -d' ' -f1); awk -v f="$V/b/b.html" 'BEGIN { for (i = 0; i < 2500; i++) print 1767240000 + i "\t" f }' >> "$l"; chg b/b.html 202601010310
 check "own review: many changes of one screen do not push the change of another out of the log" '[ "$(wc -l < "$l")" -lt 100 ] && st "$V/Tela, Um/a b.html" | grep -q "changed after the newest passing review"'
-at b 202601010320 pass "- b"; V=$T/big; mkdir -p "$V"; sh "$S/project.sh" init "$V" >/dev/null; mkdir -p "$V/s" "$V/design/reviews/shots"; shot a 202601010150; shot b 202601010150
+touch -t 202601010100 "$V/Tela, Um/a b.html"; sh "$S/screens.sh" touch "$V" "$V/Tela, Um/a b.html"
+awk -v f="$V/b/b.html" 'BEGIN { for (i = 0; i < 1100; i++) print 1767240000 + i "\t" f }' >> "$l"; chg b/b.html 202601010310
+check "own review: a file put back with an older date keeps its last change in the log" 'st "$V/Tela, Um/a b.html" | grep -q "changed after the newest passing review"'
+mkdir -p "$T/noawk"; printf '#!/bin/sh\ncase "$*" in *"function beside"*) exit 2 ;; esac\nexec /usr/bin/awk "$@"\n' > "$T/noawk/awk"; chmod +x "$T/noawk/awk"; at "Tela" 202601010330 pass "- Tela, Um"; at b 202601010320 pass "- b"
+check "own review: reviews that cannot be read clear no screen, named or not" 'PATH="$T/noawk:$PATH" st | grep -q "could not be read" && PATH="$T/noawk:$PATH" st "$V/b/b.html" | grep -q "could not be read"'
+V=$T/big; mkdir -p "$V"; sh "$S/project.sh" init "$V" >/dev/null; mkdir -p "$V/s" "$V/design/reviews/shots"; shot a 202601010150; shot b 202601010150
 i=0; while [ $i -lt 40 ]; do i=$((i + 1)); chg s/$i.html 202601010100; at r$i 202601010200 pass "- s/$i.html"; done
 check "own review: 40 screens reviewed one by one are checked inside the time limit" '[ "$(rc "$(bash_ "open http://localhost:3000")" "$V")" = 0 ]'
 at r7 202601010200 fail "- s/7.html"
@@ -230,6 +238,8 @@ L=$T/legacy; V=$L; mkdir -p "$L"; sh "$S/project.sh" init "$L" >/dev/null; mkdir
 shot a 202601010150; shot b 202601010150; chg x/index.html 202601010100; chg y/index.html 202601010100
 at before 202601010200 pass ""
 check "own review: an older review that names no screen still clears what it cleared before" 'st && st "$L/x/index.html"'
+mkdir -p "$T/gnu"; printf '#!/bin/sh\nf=$(mktemp); cat > "$f"; [ -s "$f" ] || { rm -f "$f"; shift 5; exec "$@"; }\n/usr/bin/xargs "$@" < "$f"; r=$?; rm -f "$f"; exit $r\n' > "$T/gnu/xargs"; chmod +x "$T/gnu/xargs"
+check "own review: and it does where xargs runs its command once on nothing (GNU)" 'PATH="$T/gnu:$PATH" st'
 at before2 202601010300 fail ""; at y 202601010400 pass "- y/index.html"
 check "own review: a screen's own review clears it past an older failed review that names none, which still holds the rest" 'st "$L/y/index.html" && st "$L/x/index.html" | grep -q "before2.md, failed"'
 
