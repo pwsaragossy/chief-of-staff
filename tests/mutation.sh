@@ -64,23 +64,23 @@ mutate "project.sh trust runs without asking" scripts/protocol.sh "the guard ask
 mutate "a background launch is not credited" scripts/protocol.sh "the turn that applies a background report is credited" \
   "*'\"status\":\"async_launched\"'*|*'\"status\": \"async_launched\"'*|" ""
 mutate "screen code is written before its design" scripts/protocol.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
-  'why=$(sh "$SC" gate "$root" "$sfp" "$sk") || [ $? != 1 ] || {' 'why=; true || {'
+  'why=$(sh "$SC" gate "$wk" "$sfp" "$sk") || [ $? != 1 ] || {' 'why=; true || {'
 mutate "a design item closed with a stub opens screen code" scripts/screens.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
   'x) w=$(refs "$ev") || why=' 'x) w=$(true) || why='
 mutate "design/../ passes as a mockup" scripts/screens.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
   'case $rel in */../*|../*|*/./*|./*) ;; design/*) exit 0 ;; esac' 'case $rel in design/*) exit 0 ;; esac'
 mutate "a screen is shown before its review" scripts/protocol.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
-  'why=$(sh "$SC" state "$root") && exit 0' 'exit 0'
+  'why=$(shownstate) && exit 0' 'exit 0'
 mutate "opening a screen in the owner's browser is not held" scripts/protocol.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
-  'why=$(sh "$SC" state "$root") || { echo "Blocked by chief-of-staff: this opens a screen' 'why=$(true) || { echo "Blocked by chief-of-staff: this opens a screen'
+  'why=$(shownstate) || { echo "Blocked by chief-of-staff: this opens a screen' 'why=$(true) || { echo "Blocked by chief-of-staff: this opens a screen'
 mutate "empty or repeated screenshots pass as a side by side" scripts/screens.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
   'do cksum < "$i"; done | sort -u' 'do echo "$i$RANDOM"; done | sort -u'
 mutate "a review of an older picture clears a newer screen" scripts/screens.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
-  '[ -n "$fresh" ] && exit 0' 'exit 0'
+  '-ge "$2" ] && exit 0; done; exit 1; } ||' '-ge "$2" ] && exit 0; done; exit 0; } ||'
 mutate "a review the session wrote itself stands" scripts/protocol.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
   'if [ -n "$rv" ] && [ "$reviewers" -lt 1 ]' 'if false'
 mutate "screen code written by a shell command goes unseen" scripts/protocol.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
-  'chg=$(cos_limit 1 sh "$SC" changed "$root" "$st/start" "$st/head") || chg=' 'chg='
+  'chg=$(cos_limit 1 sh "$SC" changed "$wk" "$st/start" "$st/head") || chg=' 'chg='
 mutate "a screen not cleared lets go on the second stop" scripts/protocol.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
   '[ -n "$sgaps" ] && [ "$(count screenpush)" -lt 2 ] && {' 'false && {'
 mutate "a drawing or a pdf is sent before the review" scripts/protocol.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
@@ -89,6 +89,31 @@ mutate "a drawing or a pdf opens in the owner's viewer before the review" script
   '(png|jpe?g|webp|gif|avif|svg|pdf|mp4|mov|webm|m4v|mkv)([^a-z0-9]|$)|$(printf' '(png|jpe?g|webp|gif|avif|mp4|mov|webm|m4v|mkv)([^a-z0-9]|$)|$(printf'
 mutate "an answer pointing at a pdf ends before the review" scripts/protocol.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
   'gif|avif|svg|pdf|mp4|mov|webm|m4v|mkv)([^a-z0-9]|$)|screenshot' 'gif|avif|svg|mp4|mov|webm|m4v|mkv)([^a-z0-9]|$)|screenshot'
+SR="screens: no screen code before its design, no screen to the owner before its side-by-side review"
+mutate "another session's reviewer does not count" scripts/protocol.sh "$SR" 'do othersran "$f" ||' 'do false ||'
+mutate "a reviewer counts for what is written after it ended" scripts/protocol.sh "$SR" '&& m <= $1 + 5) ok = 1' ') ok = 1'
+mutate "a reviewer of another project counts" scripts/protocol.sh "$SR" 'cos_cache reviewers "$(cd "$root" && pwd -P)"' 'cos_cache reviewers all'
+mutate "a reviewer of hours ago counts" scripts/protocol.sh "$SR" '$2 == me || now - $1 >= 10800 { next }' '$2 == me { next }'
+mutate "a reviewer counts for what was written before it started" scripts/protocol.sh "$SR" 'if (on[i] && m >= s[i])' 'if (on[i])'
+mutate "a shared file counts only for the newest review that names it" scripts/screens.sh "$SR" '(o ? names(o, cf[i]) : !co[i])' '(co[i] == o)'
+mutate "a shared script no review names is ignored" scripts/screens.sh "$SR" '|| (cs[i] && !co[i])' ''
+mutate "the change log drops a screen" scripts/screens.sh "$SR" '{ l[$2] = $0; n[$2] = NR }' '{ l[1] = $0; n[1] = NR }'
+mutate "the reviews are checked one at a time and late" scripts/screens.sh "$SR" 'xargs -0 -n 3 -P 8' 'sleep 3; xargs -0 -n 3 -P 1'
+mutate "a reviewer still running is not recorded" scripts/protocol.sh "$SR" '[ -n "$project" ] && ran start' 'true'
+mutate "every screen is checked when one is named" scripts/protocol.sh "$SR" 'state "$wk" "$@"; _x=$?' 'state "$wk"; _x=$?'
+mutate "a path that cannot be read is skipped" scripts/protocol.sh "$SR" '    set --; break
+  done' '    continue
+  done'
+mutate "a check out of time lets the screen go" scripts/protocol.sh "$SR" 'return $_x; }' '[ $_x = 124 ] && return 0; return $_x; }'
+mutate "a review need not name its screens" scripts/protocol.sh "$SR" 'pn=$(sh "$SC" names "$wk" "$sfp") ||' 'pn= ||'
+mutate "a screen no review names passes" scripts/screens.sh "$SR" 'names it in its Screens: section"; exit 1; }
+      why' 'names it in its Screens: section"; exit 0; }
+      why'
+mutate "any review answers for any screen" scripts/screens.sh "$SR" 'return e == p || index(p, e "/") == 1 }' 'return 1 }'
+mutate "a review that names no screen clears a new one" scripts/screens.sh "$SR" 'next } { n = 0 } END' 'next } END'
+mutate "a newer failed review that names no screen is ignored" scripts/screens.sh "$SR" 'if [ "$newer" = 1 ] &&' 'if false &&'
+mutate "a picture changed after its review passes" scripts/screens.sh "$SR" '&& ! [ "$dir/$f" -nt "$r" ]' ''
+mutate "a stylesheet beside the screen does not count" scripts/screens.sh "$SR" '(!sd[k] && beside(sf[k], cf[i]))' '0'
 DS="design system: the owner picks each piece from 2-3 recent references the reviewer opened before screens or videos are built"
 mutate "an open design-system piece lets screen code through" scripts/screens.sh "$DS" \
   '[ $sr = 1 ] && why="$sw. "' ':'

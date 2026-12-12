@@ -115,6 +115,124 @@ SID=u4b; h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$Q" >/dev/null
 touch -t 202601010800 "$Q/index.html"; h "$(pw "$Q/index.html" "x" Edit)" "$Q" >/dev/null
 check "a screen that is not cleared holds the second stop too, twice at most, then lets go" 'a=$(rc "$(stop "Abre http://localhost:3013")" "$Q"); b=$(rc "$(ev Stop ",\"stop_hook_active\":true,\"last_assistant_message\":\"Abre http://localhost:3013\"")" "$Q"); c=$(rc "$(ev Stop ",\"stop_hook_active\":true,\"last_assistant_message\":\"Abre http://localhost:3013\"")" "$Q"); d=$(rc "$(ev Stop ",\"stop_hook_active\":true,\"last_assistant_message\":\"Abre http://localhost:3013\"")" "$Q"); [ "$a$b$c$d" = 2220 ] || { echo "$a$b$c$d"; false; }'
 
+# two sessions of one project: the reviewer one of them ran counts for the other, whose turn is open when the review is
+# written. A fresh project: nothing here ran a reviewer before
+N=$T/two; O=$T/other; mkdir -p "$N" "$O"; { sh "$S/project.sh" init "$N" && sh "$S/project.sh" init "$O"; } >/dev/null
+mkdir -p "$N/design/reviews/shots" "$O/design/reviews/shots"
+for d in "$N" "$O"; do echo a > "$d/design/reviews/shots/a.png"; echo b > "$d/design/reviews/shots/b.png"; done
+turn() { SID=$1; h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$2" >/dev/null; }
+launch() { SID=$1; h "$(ev PreToolUse ",\"tool_name\":\"Agent\",\"tool_input\":{\"prompt\":\"Role card: reviewer. Library: none found for x\"}")" "$2" >/dev/null 2>&1; }
+back() { SID=$1; h "$(ev PostToolUse ",\"tool_name\":\"Agent\",\"tool_input\":{\"prompt\":\"Role card: reviewer. Library: none found for x\"},\"tool_response\":{\"status\":\"${3:-completed}\"}")" "$2" >/dev/null; }
+rv() { { printf 'Verdict: %s\n' "$3"; [ -z "${4:-}" ] || printf 'Screens:\n%s\n' "$4"; printf 'References: https://linear.app\nSide by side:\n- shots/%s\n- shots/b.png\n' "${5:-a.png}"; } > "$1/design/reviews/$2.md"; }
+void() { grep -q '^Void: ' "$1/design/reviews/$2.md"; }
+endturn() { SID=$1; h "$(stop "ok")" "$2" >/dev/null 2>&1; }
+runs() { printf '%s/reviewers-%s' "$CLAUDE_PLUGIN_DATA" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"; }
+turn b0 "$N"; sleep 1; rv "$N" none pass; endturn b0 "$N"
+check "two sessions: a review no session's reviewer wrote is void" 'void "$N" none'
+turn b1 "$N"; turn a1 "$N"; launch a1 "$N"; sleep 1; rv "$N" running pass; endturn b1 "$N"
+check "two sessions: a review the other session's reviewer is still writing stands" '! void "$N" running'
+back a1 "$N"; endturn a1 "$N"
+check "two sessions: and it stands at the end of the session that ran the reviewer" '! void "$N" running'
+turn b2 "$N"; turn a2 "$N"; launch a2 "$N"; sleep 1; rv "$N" finished pass; back a2 "$N"; endturn b2 "$N"
+check "two sessions: a review of a reviewer that finished before the other turn ended stands" '! void "$N" finished'
+turn b3 "$N"; sleep 1; rv "$N" later pass; touch -t "$(date -v+9S +%Y%m%d%H%M.%S 2>/dev/null || date -d '+9 seconds' +%Y%m%d%H%M.%S)" "$N/design/reviews/later.md"; endturn b3 "$N"
+check "two sessions: a review written after the other session's reviewer ended is void" 'void "$N" later'
+turn b4 "$O"; launch a4 "$N"; sleep 1; rv "$O" foreign pass; endturn b4 "$O"
+check "two sessions: a reviewer running in another project does not count" 'void "$O" foreign'
+rm -f "$(runs "$N")"; turn b5 "$N"; launch a5 "$N"; back a5 "$N" async_launched; sleep 1; rv "$N" bg pass; endturn b5 "$N"
+check "two sessions: a reviewer the other session sent to the background counts" '! void "$N" bg'
+awk '{ print $1 - 10900, $2, $3 }' "$(runs "$N")" > "$T/r" && cat "$T/r" > "$(runs "$N")"; turn b6 "$N"; sleep 1; rv "$N" old pass; endturn b6 "$N"
+check "two sessions: a background reviewer of more than 3 hours ago does not count" 'void "$N" old'
+
+rm -f "$(runs "$N")"; turn b7 "$N"; now=$(date +%s); printf '%s a7 start\n%s a7 end\n%s a7 start\n%s a7 end\n' $((now - 60)) $((now - 50)) $((now + 60)) $((now + 70)) > "$(runs "$N")"
+sleep 1; rv "$N" gap pass; endturn b7 "$N"
+check "two sessions: a review written between two runs of the other session's reviewer is void" 'void "$N" gap'
+printf '%s a8 start\n' $((now + 60)) > "$(runs "$N")"; turn b8 "$N"; sleep 1; rv "$N" early pass; endturn b8 "$N"
+check "two sessions: a review written before the other session's reviewer started is void" 'void "$N" early'
+
+# each screen is held by its own review, the newest that names it under Screens:
+V=$T/many; mkdir -p "$V"; sh "$S/project.sh" init "$V" >/dev/null; mkdir -p "$V/x" "$V/y" "$V/z" "$V/lib" "$V/design/reviews/shots"
+for i in a b c old; do echo "$i" > "$V/design/reviews/shots/$i.png"; touch -t 202601010150 "$V/design/reviews/shots/$i.png"; done
+shot() { echo "$1" > "$V/design/reviews/shots/$1.png"; touch -t "$2" "$V/design/reviews/shots/$1.png"; }
+chg() { echo "<p>$2" > "$V/$1"; touch -t "$2" "$V/$1"; sh "$S/screens.sh" touch "$V" "$V/$1"; }
+at() { rv "$V" "$1" "$3" "$4" "${5:-}"; touch -t "$2" "$V/design/reviews/$1.md"; }
+st() { sh "$S/screens.sh" state "$V" "$@"; }
+sendall() { ev PreToolUse ",\"tool_name\":\"SendUserFile\",\"tool_input\":{\"files\":[$1],\"status\":\"normal\"}"; }
+bash_() { ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$1\"}"; }
+ans() { ev Stop ",\"cwd\":\"$V\",\"stop_hook_active\":false,\"last_assistant_message\":\"$1\""; }
+turn m1 "$V"
+for f in x y z; do chg $f/index.html 202601010100; done
+at y 202601010200 pass '- y/index.html'; at x 202601010300 fail '- `x/index.html`' c.png
+check "own review: a screen with its passing review is shown while another screen's newer review failed" '[ "$(rc "$(art "$V/y/index.html")" "$V")" = 0 ] && [ "$(rc "$(send "$V/y/index.html")" "$V")" = 0 ]'
+check "own review: the failed screen stays blocked" 'h "$(art "$V/x/index.html")" "$V" 2>&1 | grep -q "x.md, failed"'
+echo s > "$V/z/still.html"
+check "own review: a screen no review names stays blocked, and so does one that never changed" 'h "$(art "$V/z/index.html")" "$V" 2>&1 | grep -q "z/index.html has no review of its own" && [ "$(rc "$(art "$V/z/still.html")" "$V")" = 2 ]'
+check "own review: one call with a cleared and a failed screen is blocked" '[ "$(rc "$(sendall "\"$V/y/index.html\",\"$V/x/index.html\"")" "$V")" = 2 ]'
+check "own review: a call that also names what cannot be read is blocked" '[ "$(rc "$(sendall "\"$V/y/index.html\",\"$V/gone.png\"")" "$V")" = 2 ] && [ "$(rc "$(sendall "\"$V/y/index.html\",\"$T/elsewhere.html\"")" "$V")" = 2 ] && [ "$(rc "$(sendall "\"$V/y/index.html\",\"$V/x/index\\u002ehtml\"")" "$V")" = 2 ] && [ "$(rc "$(sendall "\"$V/y/index.html\",\"x/index.html\"")" "$V")" = 2 ]'
+check "own review: a shell open of the cleared file passes; of the failed one, of an address, or with anything else in the command, not" '[ "$(rc "$(bash_ "open $V/y/index.html")" "$V")" = 0 ] && [ "$(rc "$(bash_ "open $V/x/index.html")" "$V")" = 2 ] && [ "$(rc "$(bash_ "open http://localhost:3000")" "$V")" = 2 ] && [ "$(rc "$(bash_ "open $V/y/index.html; open http://localhost:3000")" "$V")" = 2 ]'
+sleep 1; turn m2 "$V"   # a new turn: these reviews stand for the reviewer's
+check "own review: an answer that links the cleared screen ends; the failed one, or an address, does not" '! h "$(ans "Veja [index.html](y/index.html).")" "$V" 2>&1 | grep -q "points at a screen" && h "$(ans "Veja y/index.html e x/index.html")" "$V" 2>&1 | grep -q "points at a screen" && h "$(ans "y/index.html em localhost:3000")" "$V" 2>&1 | grep -q "points at a screen"'
+check "own review: a picture follows the screens of the review that compares it" '[ "$(rc "$(send "$V/design/reviews/shots/a.png")" "$V")" = 0 ] && [ "$(rc "$(send "$V/design/reviews/shots/c.png")" "$V")" = 2 ] && [ "$(rc "$(send "$V/design/reviews/shots/old.png")" "$V")" = 2 ]'
+echo new > "$V/design/reviews/shots/a.png"
+check "own review: a picture saved again after its review is not the one the reviewer saw" '[ "$(rc "$(send "$V/design/reviews/shots/a.png")" "$V")" = 2 ]'
+shot a 202601010150; at y2 202601010400 pass '- y/index.html'
+check "own review: with no screen named, one failed screen holds even when a newer review of another passed" 'o=$(st); [ $? = 1 ] && printf "%s" "$o" | grep -q "x.md, failed"'
+at x2 202601010500 pass '- x/index.html'
+check "own review: with no screen named, a changed screen no review names holds" 'o=$(st); [ $? = 1 ] && printf "%s" "$o" | grep -q "z/index.html has no review of its own"'
+at z 202601010510 pass '- z'
+check "own review: with every screen passed, a call that names none passes" 'st && [ "$(rc "$(bash_ "open http://localhost:3000")" "$V")" = 0 ]'
+chg x/index.html 202601010600
+check "own review: a change of one screen after its review holds that screen alone" '[ "$(rc "$(art "$V/y/index.html")" "$V")" = 0 ] && h "$(art "$V/x/index.html")" "$V" 2>&1 | grep -q "x/index.html changed after the newest passing review" && ! st >/dev/null'
+chg y/style.css 202601010600
+check "own review: a stylesheet beside the screen counts as its change" 'st "$V/y/index.html" | grep -q "y/style.css changed after"'
+chg lib/app.css 202601010600; shot d 202601010605
+printf 'Verdict: pass\nScreens: y, lib/app.css\nReferences: https://linear.app\nSide by side: shots/d.png shots/b.png\n' > "$V/design/reviews/y3.md"; touch -t 202601010610 "$V/design/reviews/y3.md"
+check "own review: a folder and a comma list name the screen too" 'st "$V/y/index.html"'
+chg lib/app.css 202601010620
+check "own review: a file the review names outside the screen's folder counts as its change" 'st "$V/y/index.html" | grep -q "lib/app.css changed after"'
+echo n > "$V/new.html"; at stray 202601010700 pass "" d.png
+check "own review: a newer passing review that names no screen clears none once reviews name theirs" '! st "$V/x/index.html" >/dev/null && ! st "$V/new.html" >/dev/null && ! st >/dev/null'
+at stray 202601010700 fail "" d.png
+check "own review: a newer failed review that names no screen holds them all" 'st "$V/z/index.html" | grep -q "it has no Screens: section"'
+rm -f "$V/design/reviews/stray.md"
+check "own review: a review saved without its screens, or naming what is not one, is rejected as it is written" 'f="$V/design/reviews/bad.md"; r=0; for s in "" "- gone.html" "- ../many/x" "- ." "- $V/x" "- design/reviews"; do rv "$V" bad pass "$s"; o=$(h "$(pw "$f" x)" "$V" 2>&1); [ $? = 2 ] && printf "%s" "$o" | grep -q "Screens:" || { echo "accepted: $s"; r=1; }; done; rv "$V" bad pass "- x/index.html"; [ "$(rc "$(pw "$f" x)" "$V")" = 0 ] || r=1; rm -f "$f"; [ $r = 0 ]'
+# files several screens share
+V=$T/shared; mkdir -p "$V"; sh "$S/project.sh" init "$V" >/dev/null; mkdir -p "$V/x" "$V/y" "$V/z/css" "$V/lib" "$V/design/reviews/shots"
+shot a 202601010150; shot b 202601010150; for f in x y z; do chg $f/index.html 202601010100; done
+at y 202601010200 pass "- y/index.html
+- lib/app.css"; chg lib/app.css 202601010220; shot c 202601010230; at x 202601010300 pass "- x/index.html
+- lib/app.css" c.png
+check "own review: a shared file changed after the review of one screen holds it, though a newer review of another names the file too" 'st "$V/x/index.html" && st "$V/y/index.html" | grep -q "lib/app.css changed after"'
+at y 202601010310 pass "- y/index.html"; echo s > "$V/z/index.html"; chg z/css/z.css 202601010400
+check "own review: a stylesheet of another screen's folder holds no other screen" 'st "$V/y/index.html"'
+chg lib/ui.js 202601010400
+check "own review: a shared script no review names holds every screen" 'st "$V/y/index.html" | grep -q "lib/ui.js changed after"'
+# file names, the change log and the time the check takes
+V=$T/names; mkdir -p "$V"; sh "$S/project.sh" init "$V" >/dev/null; mkdir -p "$V/Tela, Um" "$V/b" "$V/s" "$V/design/reviews/shots"
+shot a 202601010150; shot b 202601010150; chg "Tela, Um/a b.html" 202601010100; at c 202601010200 pass "- Tela, Um/a b.html"
+check "own review: a path with a comma and spaces is named on its own line" 'sh "$S/screens.sh" names "$V" "$V/design/reviews/c.md" && st "$V/Tela, Um/a b.html"'
+if printf 'i' | iconv -f UTF-8-MAC -t UTF-8 >/dev/null 2>&1; then
+  mkdir -p "$V/Início"; chg "Início/a.html" 202601010100; at i 202601010200 pass "- $(printf 'Início/a.html' | iconv -f UTF-8 -t UTF-8-MAC)"
+  check "own review: an accent spelled the other way names the same screen" 'st "$V/Início/a.html"'
+fi
+chg "Tela, Um/a b.html" 202601010300
+l=$CLAUDE_PLUGIN_DATA/screens-$(printf '%s' "$V" | cksum | cut -d' ' -f1); awk -v f="$V/b/b.html" 'BEGIN { for (i = 0; i < 2500; i++) print 1767240000 + i "\t" f }' >> "$l"; chg b/b.html 202601010310
+check "own review: many changes of one screen do not push the change of another out of the log" '[ "$(wc -l < "$l")" -lt 100 ] && st "$V/Tela, Um/a b.html" | grep -q "changed after the newest passing review"'
+at b 202601010320 pass "- b"; V=$T/big; mkdir -p "$V"; sh "$S/project.sh" init "$V" >/dev/null; mkdir -p "$V/s" "$V/design/reviews/shots"; shot a 202601010150; shot b 202601010150
+i=0; while [ $i -lt 40 ]; do i=$((i + 1)); chg s/$i.html 202601010100; at r$i 202601010200 pass "- s/$i.html"; done
+check "own review: 40 screens reviewed one by one are checked inside the time limit" '[ "$(rc "$(bash_ "open http://localhost:3000")" "$V")" = 0 ]'
+at r7 202601010200 fail "- s/7.html"
+check "own review: and one of the 40 that failed holds the call that names none" 'h "$(bash_ "open http://localhost:3000")" "$V" 2>&1 | grep -q "r7.md, failed"'
+X=$T/slow; mkdir -p "$X"; cp -R "$S" "$X/scripts"; cp -R "$S/../templates" "$X/templates"; printf '#!/bin/sh\n[ "$1" = state ] && sleep 20\nexit 0\n' > "$X/scripts/screens.sh"
+check "own review: a check that runs out of time blocks, inside the hook's 5 seconds" 'b=$(date +%s); o=$(printf "%s" "$(art "$V/y/index.html")" | CLAUDE_PROJECT_DIR="$V" sh "$X/scripts/protocol.sh" 2>&1); [ $? = 2 ] && printf "%s" "$o" | grep -q "did not finish in time" && [ $(($(date +%s) - b)) -lt 5 ]'
+# reviews from before Screens: existed keep answering for what no other review names
+L=$T/legacy; V=$L; mkdir -p "$L"; sh "$S/project.sh" init "$L" >/dev/null; mkdir -p "$L/x" "$L/y" "$L/design/reviews/shots"
+shot a 202601010150; shot b 202601010150; chg x/index.html 202601010100; chg y/index.html 202601010100
+at before 202601010200 pass ""
+check "own review: an older review that names no screen still clears what it cleared before" 'st && st "$L/x/index.html"'
+at before2 202601010300 fail ""; at y 202601010400 pass "- y/index.html"
+check "own review: a screen's own review clears it past an older failed review that names none, which still holds the rest" 'st "$L/y/index.html" && st "$L/x/index.html" | grep -q "before2.md, failed"'
+
 # screen code written by a shell command meets the same design gate at the end of the turn
 track '- [ ] ui-spec | Screens | card: designer | needs: flows | evidence:'
 SID=u5; h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$P" >/dev/null; sleep 1
