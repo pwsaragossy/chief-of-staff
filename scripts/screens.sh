@@ -1,6 +1,6 @@
 #!/bin/sh
-# Screens: no screen is built before its design, and none reaches the owner before an independent review against
-# real reference apps. The hooks (protocol.sh) call it; an agent may run "state" to see where the project stands.
+# Screens: no screen is built before its design, and the owner is told when one is shown with no passing independent
+# review against real reference apps. The hooks (protocol.sh) call it; an agent may run "state" to see where the project stands.
 #   isui    <file>                0 when the file renders a screen (stdin: the hook input, for the new text)
 #   kind    <file>                prints video (a composition or a rendered video), screen, or nothing (stdin as isui)
 #   gate    <project_dir> <file> [<kind>]  0 the design is done (or marked not applicable); 1 it is not (prints why);
@@ -16,12 +16,12 @@
 #                                 what we take, or one "(current)" option: what the project already uses, From: its file
 #   optreview <file>              checks a reference review in design/reviews/options/: prints its verdict; 1 + problems
 #   unreviewed <project_dir>      the links of proposals with no passing reference review newer than them
-#   touch   <project_dir> <file>  records a change of a screen file (its mtime), for the review gate
+#   touch   <project_dir> <file>  records a change of a screen file (its mtime), for the review notice
 #   changed <project_dir> <since> [<head>]  screen files changed after the file <since> (ctime), outside design/;
 #                                 records them. <head> holds the commit id the turn started from
 #   review  <file>                checks a review in design/reviews/: prints its verdict (pass or fail); 1 + problems
 #   names   <project_dir> <review>  checks the Screens: section of a review (the files or folders it judged); 1 + problems
-#   state   <project_dir> [<file>...]  0 the screens named are cleared to reach the owner, each by its own review; with
+#   state   <project_dir> [<file>...]  0 the screens named have a passing review, each its own; with
 #                                 no file, or one that cannot be tied to a screen, every screen must be; 1 + why not
 # A design item is a TRACK.md item with id ui-spec or a "screens:" field (path patterns of the product's screens,
 # relative to the project folder; without it the item covers every screen file). It is done when closed [x] with an
@@ -413,7 +413,7 @@ $v
   touch)
     [ -n "$dir" ] && [ -n "${3:-}" ] || exit 1
     l=$(log); mkdir -p "${l%/*}"; printf '%s\t%s\n' "$(mtime "$3")" "$3" >> "$l"
-    # one line per file, its last change, is what the review gate reads: a busy screen must not push another one out
+    # one line per file, its last change, is what the review notice reads: a busy screen must not push another one out
     [ "$(wc -l < "$l")" -gt 1000 ] && { awk -F '\t' '!($2 in l) || $1 + 0 >= m[$2] { l[$2] = $0; m[$2] = $1 + 0 } { n[$2] = NR } END { for (f in l) print n[f] "\t" l[f] }' "$l" | sort -n | cut -f 2- | tail -n 800 > "$l.$$" && mv -f "$l.$$" "$l"; }
     exit 0 ;;
   changed)

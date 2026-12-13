@@ -1160,8 +1160,8 @@ check "project.sh trust records a project's settings as they are now, and refuse
 check "the guard asks the owner before project.sh trust" 'h "$(ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"sh /p/scripts/project.sh trust $W\"}")" "$P" | grep -q "permissionDecision\":\"ask"'
 check "no code path still knows the old layout or the team code" '[ ! -e "$here/sync.sh" ] && ! grep -rIn -E "sync\.sh|offload|templates/central|cos_shared|cos_member|setup\.sh (create|join)|central/|projects/\*" "$here"/*.sh "$here"/*.awk "$here"/panel.py "$here"/../hooks "$here"/../templates "$here"/../skills "$here"/../README.md | grep -v "/selftest[a-z_]*.sh:" | grep -v "removed in 0.12.0"'
 chmod -R u+w "$PF" 2>/dev/null; rm -rf "$PF"; chmod u+w "$REG" 2>/dev/null; rm -f "$REG" "$CLAUDE_PLUGIN_DATA/library"
-# screens: the design gate and the review gate have their own suite (it builds its own projects)
-check "screens: no screen code before its design, no screen to the owner before its side-by-side review (tests/screens.sh)" 'o=$(sh "$here/../tests/screens.sh" 2>&1) || { printf "%s\n" "$o" | grep "^FAIL"; false; }'
+# screens: the design gate and the review notice have their own suite (it builds its own projects)
+check "screens: no screen code before its design, a notice for a screen shown with no passing review (tests/screens.sh)" 'o=$(sh "$here/../tests/screens.sh" 2>&1) || { printf "%s\n" "$o" | grep "^FAIL"; false; }'
 check "the owner's words hold: approved work stays intact, a drop is recorded at once, a large task counts its deliverables, a grant keeps its package from stage 1 (tests/owner-words.sh)" 'o=$(sh "$here/../tests/owner-words.sh" 2>&1) || { printf "%s\n" "$o" | grep "^FAIL"; false; }'
 check "design system: the owner picks each piece from 2-3 recent references the reviewer opened before screens or videos are built (tests/design-system.sh)" 'o=$(sh "$here/../tests/design-system.sh" 2>&1) || { printf "%s\n" "$o" | grep "^FAIL"; false; }'
 # a session in a git worktree of a project (ROOT/.claude/worktrees/x, where the untracked marker is not): what git

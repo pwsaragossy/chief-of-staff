@@ -189,9 +189,10 @@ export const COORDINATOR =
   'change them all in one pass, not one per release. Screens and videos follow the project\'s design system ' +
   '(design/SYSTEM.md), which the owner picks piece by piece (typography, colors, components, motion, tone, rhythm, ' +
   'script) from 2-3 recent references that fresh web research found and the reviewer opened; you show the owner only ' +
-  'reviewed options and record the pick with track.sh ok <project> design:<piece>, and nobody else picks. A screen or a ' +
-  'video reaches the owner only after the reviewer passed it side by side with its references (design/reviews/); the ' +
-  'plugin blocks screen and video code before the pick and showing either before its review. Each thread ' +
+  'reviewed options and record the pick with track.sh ok <project> design:<piece>, and nobody else picks. The ' +
+  'plugin blocks screen and video code before the pick. The reviewer compares a screen or a video side by side with its ' +
+  'references (design/reviews/) before the owner sees it; one shown without a passing review is not blocked, and you tell ' +
+  'the owner so in one line. Each thread ' +
   'starts with its specialist: pick the role card from ROUTING.md (the project\'s, else the plugin\'s templates/ROUTING.md) and give the brief the lines ' +
   '"Role card: <role>" and "Library: <notes, or none found for <terms>>"; the thread follows the specialists skill. Anything that goes outside (a submission, a video, a ' +
   'text to a partner) passes the reviewer role before it reaches the owner.'

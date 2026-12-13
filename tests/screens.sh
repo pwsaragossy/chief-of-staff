@@ -1,6 +1,6 @@
 #!/bin/sh
-# Screens: the design gate (no screen code before its design) and the review gate (no screen reaches the owner before
-# an independent side-by-side review against real reference apps). Hook inputs shaped like the JSON the hooks receive.
+# Screens: the design gate (no screen code before its design) and the review notice (a screen shown with no passing
+# independent side-by-side review is never held: the session, or the owner, is told once per turn). Hook inputs shaped like the JSON the hooks receive.
 # Run alone (sh tests/screens.sh) or from scripts/selftest.sh. Exit 1 when a check fails.
 set -u
 exec </dev/null
@@ -36,6 +36,13 @@ w() { ev PreToolUse ",\"tool_name\":\"${3:-Write}\",\"tool_input\":{\"file_path\
 pw() { ev PostToolUse ",\"tool_name\":\"${3:-Write}\",\"tool_input\":{\"file_path\":\"$1\",\"content\":\"$2\"}"; }
 art() { ev PreToolUse ",\"tool_name\":\"Artifact\",\"tool_input\":{\"file_path\":\"$1\"${2:-}}"; }
 send() { ev PreToolUse ",\"tool_name\":\"SendUserFile\",\"tool_input\":{\"files\":[\"$1\"],\"status\":\"normal\"}"; }
+# told INPUT DIR TEXT: the call passes and its notice holds TEXT; quiet INPUT DIR: it passes with no notice about a
+# review. Each in a turn of its own, since a turn gets one notice
+nt=0
+told() { nt=$((nt + 1)); SID=n$nt; h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$2" >/dev/null
+  _o=$(h "$(printf '%s' "$1" | sed "s/\"session_id\":\"[^\"]*\"/\"session_id\":\"n$nt\"/")" "$2" 2>/dev/null) && printf '%s' "$_o" | grep -q 'no passing review yet' && printf '%s' "$_o" | grep -q -- "$3"; }
+quiet() { nt=$((nt + 1)); SID=n$nt; h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$2" >/dev/null
+  _o=$(h "$(printf '%s' "$1" | sed "s/\"session_id\":\"[^\"]*\"/\"session_id\":\"n$nt\"/")" "$2" 2>&1) && ! printf '%s' "$_o" | grep -q 'no passing review yet'; }
 stop() { ev Stop ",\"stop_hook_active\":false,\"last_assistant_message\":\"$1\""; }
 
 # the design gate
@@ -68,16 +75,19 @@ check "any item with screens: is a design item, whatever its id" 'h "$(w "$P/x.v
 check "an existing screen of a project with no design system yet is not held, and the session is told once per turn to propose one" 'h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$Q" >/dev/null; [ "$(rc "$(w "$Q/index.html" "x")" "$Q")" = 0 ] && o=$(h "$(pw "$Q/index.html" "x")" "$Q") && printf "%s" "$o" | grep -q "additionalContext\":\"chief-of-staff: this turn changes screen code (index.html)" && printf "%s" "$o" | grep -q "This project keeps no design system yet" && [ -z "$(h "$(pw "$Q/b.css" "x")" "$Q")" ]'
 check "outside a project the gates are silent" '[ "$(rc "$(w "$T/loose/a.html" "x")" "$T/loose")" = 0 ] && [ "$(rc "$(art "$T/loose/a.html")" "$T/loose")" = 0 ]'
 
-# the review gate
+# the review notice
 SID=u2; h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$Q" >/dev/null
 mkdir -p "$Q/design/reviews" "$Q/shots"; echo ours > "$Q/shots/ours.png"; echo linear > "$Q/shots/linear.png"
 echo '<div>' > "$Q/index.html"; touch -t 202601010000 "$Q/index.html"; h "$(pw "$Q/index.html" "x")" "$Q" >/dev/null
-check "a changed screen with no review is not shown: an Artifact, a file sent" 'o=$(h "$(art "$Q/index.html")" "$Q" 2>&1); [ $? = 2 ] && printf "%s" "$o" | grep -q "holds no review of the screens" && printf "%s" "$o" | grep -q "Role card: reviewer" && printf "%s" "$o" | grep -q "side by side" && [ "$(rc "$(send "$Q/shots/ours.png")" "$Q")" = 2 ]'
-check "a drawing, a pdf or an avif picture of the screen is held too: sent, published, opened or pointed at" '[ "$(rc "$(send "$Q/shots/home.svg")" "$Q")" = 2 ] && [ "$(rc "$(send "$Q/out/home.PDF")" "$Q")" = 2 ] && [ "$(rc "$(art "$Q/home.avif")" "$Q")" = 2 ] && [ "$(rc "$(ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"open shots/home.svg\"}")" "$Q")" = 2 ] && [ "$(rc "$(ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"open out/home.pdf\"}")" "$Q")" = 2 ] && o=$(h "$(stop "Pronto: veja out/home.pdf")" "$Q" 2>&1); [ $? = 2 ] && printf "%s" "$o" | grep -q "points at a screen"'
-check "what is not a page or a picture, and an Artifact read or list, pass" '[ "$(rc "$(send "$Q/report.md")" "$Q")" = 0 ] && [ "$(rc "$(art "$Q/index.html" ",\"action\":\"list\"")" "$Q")" = 0 ]'
-check "an answer that points the owner at the screen cannot end before the review" 'o=$(h "$(stop "Pronto: abre http://localhost:3013")" "$Q" 2>&1); [ $? = 2 ] && printf "%s" "$o" | grep -q "This answer points at a screen" && ! h "$(stop "Feito, sem tela.")" "$Q" 2>&1 | grep -q "points at a screen"'
+check "a changed screen with no review is shown with a notice, as JSON the session reads: an Artifact, a file sent" 'told "$(art "$Q/index.html")" "$Q" "holds no review of the screens" && printf "%s" "$_o" | grep -q "\"hookEventName\":\"PreToolUse\",\"additionalContext\"" && printf "%s" "$_o" | grep -q "Role card: reviewer" && told "$(send "$Q/shots/ours.png")" "$Q" "Nothing is blocked"'
+command -v python3 >/dev/null && check "both notices are valid JSON" 'told "$(art "$Q/index.html")" "$Q" "" && printf "%s" "$_o" | python3 -c "import json,sys; json.load(sys.stdin)[\"hookSpecificOutput\"][\"additionalContext\"]" && told "$(stop "Veja http://localhost:3013")" "$Q" "" && printf "%s" "$_o" | python3 -c "import json,sys; json.load(sys.stdin)[\"systemMessage\"]"'
+check "a turn gets one notice, not one per call and one more at its end" 'told "$(art "$Q/index.html")" "$Q" "" && [ -z "$(h "$(art "$Q/index.html")" "$Q" 2>&1)" ] && [ -z "$(h "$(stop "Veja http://localhost:3013")" "$Q" 2>&1)" ]'
+check "a drawing, a pdf or an avif picture of the screen gets the notice too: sent, published or pointed at" 'told "$(send "$Q/shots/home.svg")" "$Q" "" && told "$(send "$Q/out/home.PDF")" "$Q" "" && told "$(art "$Q/home.avif")" "$Q" "" && told "$(stop "Pronto: veja out/home.pdf")" "$Q" "this answer points at a screen"'
+check "what is not a page or a picture, and an Artifact read or list, get no notice" 'quiet "$(send "$Q/report.md")" "$Q" && quiet "$(art "$Q/index.html" ",\"action\":\"list\"")" "$Q"'
+check "a shell command is free: one that opens the screen, a headless test, a word in a script" 'for c in "open $Q/index.html" "open http://localhost:3013" "python3 -c \\\"open('"'x.html'"')\\\"" "npx playwright test --headed"; do [ -z "$(h "$(ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$c\"}")" "$Q" 2>&1)" ] && [ "$(rc "$(ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$c\"}")" "$Q")" = 0 ] || { echo "held: $c"; false; break; }; done'
+check "an answer that points the owner at the screen ends, with one line for the owner" 'told "$(stop "Pronto: abre http://localhost:3013")" "$Q" "\"systemMessage\":\"chief-of-staff: this answer points at a screen" && quiet "$(stop "Feito, sem tela.")" "$Q"'
 printf 'Verdict: pass\n' > "$Q/design/reviews/2026-01-01 0100 home.md"
-check "an incomplete review is rejected as it is written, and does not clear the screen" 'o=$(h "$(pw "$Q/design/reviews/2026-01-01 0100 home.md" "x")" "$Q" 2>&1); [ $? = 2 ] && printf "%s" "$o" | grep -q "Screen review rejected" && printf "%s" "$o" | grep -q "References:" && printf "%s" "$o" | grep -q "two different saved screenshots" && [ "$(rc "$(art "$Q/index.html")" "$Q")" = 2 ]'
+check "an incomplete review is rejected as it is written, and does not clear the screen" 'o=$(h "$(pw "$Q/design/reviews/2026-01-01 0100 home.md" "x")" "$Q" 2>&1); [ $? = 2 ] && printf "%s" "$o" | grep -q "Screen review rejected" && printf "%s" "$o" | grep -q "References:" && printf "%s" "$o" | grep -q "two different saved screenshots" && told "$(art "$Q/index.html")" "$Q" ""'
 review() { printf 'Reviewing: home\nVerdict: %s\nReferences:\n- Linear: https://linear.app\nSide by side:\n- [ours](shots/ours.png) | `shots/linear.png`\n' "$1" > "$Q/design/reviews/$2.md"; touch -t "$3" "$Q/design/reviews/$2.md"; }
 : > "$Q/shots/empty1.png"; : > "$Q/shots/empty2.png"
 printf 'Verdict: pass\nReferences: https://linear.app\nSide by side: shots/empty1.png | shots/empty2.png\n' > "$Q/design/reviews/x1.md"
@@ -85,110 +95,30 @@ printf 'Verdict: pass\nReferences: https://linear.app\nSide by side: shots/ours.
 check "a review of empty pictures, or of one picture named twice, compares nothing and is rejected" '! sh "$S/screens.sh" review "$Q/design/reviews/x1.md" >/dev/null && sh "$S/screens.sh" review "$Q/design/reviews/x2.md" | grep -q "found 1"'
 rm -f "$Q/design/reviews/x1.md" "$Q/design/reviews/x2.md"
 review fail "2026-01-01 0100 home" 202601010100
-check "a failed review keeps the screen from the owner" 'h "$(art "$Q/index.html")" "$Q" 2>&1 | grep -q "failed: fix the screen and review it again"'
+check "a failed review is in the notice" 'told "$(art "$Q/index.html")" "$Q" "failed: fix the screen and review it again"'
 review pass "2026-01-01 0200 home" 202601010200
 sleep 1; SID=u2b; h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$Q" >/dev/null   # a new turn: these reviews stand for the reviewer's
-check "a passing review newer than every screen change clears it" '[ "$(rc "$(art "$Q/index.html")" "$Q")" = 0 ] && [ "$(rc "$(send "$Q/shots/ours.png")" "$Q")" = 0 ] && [ "$(rc "$(stop "Abre http://localhost:3013")" "$Q")" = 0 ] && sh "$S/screens.sh" state "$Q"'
+check "a passing review newer than every screen change: no notice" 'quiet "$(art "$Q/index.html")" "$Q" && quiet "$(send "$Q/shots/ours.png")" "$Q" && quiet "$(stop "Abre http://localhost:3013")" "$Q" && sh "$S/screens.sh" state "$Q"'
 touch -t 202601010300 "$Q/index.html"; h "$(pw "$Q/index.html" "x" Edit)" "$Q" >/dev/null
-check "an edit after the passing review holds the screen again, and so does opening it in the owner.s browser" 'h "$(ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"open http://localhost:3013\"}")" "$Q" 2>&1 | grep -q "this opens a screen for the owner"'
-for c in "open -a Safari http://192.168.0.4:3000" "osascript -e \\\"open location \\\\\\\"http://[::1]:5173\\\\\\\"\\\"" "python3 -m webbrowser http://app.local:3000" "open $Q/index.html"; do
-  check "a browser launcher aimed at the screen is held: $c" 'h "$(ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$c\"}")" "$Q" 2>&1 | grep -q "this opens a screen for the owner"'
-done
-check "a launcher aimed elsewhere, and a server URL in another command, pass" '[ "$(rc "$(ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"open https://example.com\"}")" "$Q")" = 0 ] && [ "$(rc "$(ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"curl -s http://localhost:3013/api\"}")" "$Q")" = 0 ]'
-# what a command runs decides, not the words in it: the screen of Q is not cleared here, so each launch is held
-json() { awk 'BEGIN { ORS = "" } { gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); gsub(/\t/, "\\t"); print (NR > 1 ? "\\n" : "") $0 }'; }
-runs_() { cj=$(printf '%s' "$1" | json); cj=",\"cwd\":\"$Q\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$cj\",\"description\":\"Open the start page\"}"
-  h "$(ev PreToolUse "$cj")" "$Q" 2>&1 | grep -q "this opens a screen for the owner"; }
-shows() { if runs_ "$2"; then echo "ok   a command that shows a screen is held: $1"; else echo "FAIL a command that shows a screen is held: $1"; fail=1; fi; }
-quiet() { if runs_ "$2"; then echo "FAIL a command that shows nothing passes: $1"; fail=1; else echo "ok   a command that shows nothing passes: $1"; fi; }
-quiet "headless browser tests, silent, on a local file" 'cat > prova.py <<'\''E'\''
-from playwright.sync_api import sync_playwright
-log=open("prova/log.txt","w"); start=0
-with sync_playwright() as p:
-    b=p.chromium.launch(args=["--mute-audio"]); pg=b.new_page()
-    pg.goto("file:///tmp/walk/index.html"); pg.screenshot(path="prova/01.png")
-E
-python3 prova.py && ls prova/*.png'
-quiet "a headless browser on a local address, with headless written out" 'python3 - <<E
-b=p.chromium.launch(headless=True); b.new_page().goto("http://localhost:8742/?mute")
-E'
-quiet "Python reads a page with open()" 'python3 -c "s=open('\''index.html'\'').read(); print(len(s))"'
-quiet "a search for the words" 'grep -n "open\|start" index.html; sed -n 1,9p "index.html" | grep -o "silence_(start|end)"'
-quiet "a commit message and a comment" 'git commit -m "fix; open index.html on start" # then open index.html'
-quiet "a file written with the word, not run" 'cat > notes.md <<E
-open index.html
-firefox http://localhost:3000
-E
-ls shots/*.png'
-quiet "a server and a test run" 'npm start & sleep 2; curl -s http://localhost:3000/index.html; npx playwright test home.html'
-quiet "Chrome with no window" '"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --screenshot=a.png http://localhost:3000'
-quiet "a notice that names a picture" 'osascript -e "display notification \"saved shots/a.png\""'
-quiet "Chrome with no window, through open" 'open -n -a "Google Chrome" --args --headless http://localhost:3000'
-quiet "a driver with no window" 'python3 -c "o.add_argument(\"--headless\"); webdriver.Chrome(options=o).get(\"http://localhost:3000\")"'
-quiet "a video made, not played" 'ffmpeg -i a.mp4 b.mp4 && ffplay -nodisp -autoexit b.mp4'
-quiet "an app opened with no page or file named" 'open -a Docker; osascript -e "quit app \"Docker\""; ls index.html'
-shows "on a later line" 'cd web
-open index.html'
-shows "after a chain, a pipe or a test" 'npm run build && open dist/index.html'
-shows "in the background, with a wrapper and a variable set" 'sleep 2 && BROWSER=x nohup /usr/bin/open http://localhost:3000 &'
-shows "a quoted program name" '"open" index.html'
-shows "in an if, a loop or a group" 'for f in a b; do if [ -f $f.html ]; then { open $f.html; }; fi; done'
-shows "a variable that holds the page" 'F=index.html; open "$F"'
-shows "in a nested shell" 'bash -lc "sleep 1; open index.html"'
-shows "in eval, inside quotes" 'echo "$(eval "open index.html")"'
-shows "through find and xargs" 'find . -name "*.html" -exec open {} \;'
-shows "through xargs" 'ls *.html | xargs -n 1 open'
-shows "after a heredoc" 'cat > index.html <<E
-<p>it'\''s done
-E
-open index.html'
-shows "on the line that starts a heredoc" 'cat > a.txt <<E && open index.html
-x
-E'
-shows "a script written and run in one command" 'cat > go.sh <<E
-open index.html
-E
-sh go.sh'
-shows "a child process of Python" 'python3 -c "import subprocess; subprocess.run([\"open\", \"index.html\"])"'
-shows "a child process of node" 'node -e "require(\"child_process\").execSync(\"open http://localhost:3000\")"'
-shows "Python webbrowser in a script run at once" 'python3 - <<E
-import webbrowser
-webbrowser.open("http://localhost:3000")
-E'
-shows "a test browser with a window" 'python3 - <<E
-p.chromium.launch(headless=False).new_page().goto("http://localhost:3000")
-E'
-shows "a test run with a window" 'npx playwright test --headed'
-shows "Chrome with a window" '"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" http://localhost:3000'
-shows "a dev server told to open its page" 'npm run dev -- --open'
-shows "the open package of npm" 'npx -y open http://localhost:3000'
-shows "the Playwright report" 'npx playwright show-report'
-shows "a driver with a window" 'python3 -c "webdriver.Chrome().get(\"http://localhost:3000\")"'
-shows "a video player" 'ffplay out.mp4'
-shows "AppleScript that opens an address" 'osascript -e "tell application \"Safari\" to open location \"http://localhost:3000\""'
-shows "after lines that end in CR LF" "$(printf 'cat > a.txt <<E\r\nx\r\nE\r\nopen index.html\r')"
-shows "an app of the project" 'cd '"$Q"' && open build/My.app'
-mkdir -p "$T/badawk"; printf '#!/bin/sh\ncase "$*" in *opens.awk*) exit 2 ;; esac\nexec /usr/bin/awk "$@"\n' > "$T/badawk/awk"; chmod +x "$T/badawk/awk"
-check "a command the check cannot read is held" 'PATH="$T/badawk:$PATH" runs_ "ls; open x"'
-check "an edit after the passing review holds the screen again" 'h "$(art "$Q/index.html")" "$Q" 2>&1 | grep -q "index.html changed after the newest passing review"'
+check "an edit after the passing review brings the notice back" 'told "$(art "$Q/index.html")" "$Q" "index.html changed after the newest passing review"'
 
 # who writes the review: the independent reviewer subagent
 SID=u3; h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$Q" >/dev/null; sleep 1
 review pass "2026-01-01 0400 home" 202601010400; touch "$Q/design/reviews/2026-01-01 0400 home.md"
-check "a review written by the session itself is void and does not clear the screen" 'o=$(h "$(stop "ok")" "$Q" 2>&1); [ $? = 2 ] && printf "%s" "$o" | grep -q "without the independent reviewer subagent, so it is void" && grep -q "^Void: " "$Q/design/reviews/2026-01-01 0400 home.md" && h "$(art "$Q/index.html")" "$Q" 2>&1 | grep -q "it is void"'
+check "a review written by the session itself is void: the turn ends, and the notice says it" 'SID=u3; h "$(stop "ok")" "$Q" 2>&1 | grep -q "void" && r=1 || r=0; [ $r = 0 ] && grep -q "^Void: " "$Q/design/reviews/2026-01-01 0400 home.md" && told "$(art "$Q/index.html")" "$Q" "it is void"'
 SID=u4; h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$Q" >/dev/null; sleep 1
 review pass "2026-01-01 0500 home" 202601010500; touch "$Q/design/reviews/2026-01-01 0500 home.md"
 h "$(ev PostToolUse ",\"tool_name\":\"Agent\",\"tool_input\":{\"prompt\":\"Role card: reviewer. Library: none found for home\"}")" "$Q" >/dev/null
-check "a review the reviewer subagent wrote stands and clears the screen" '[ "$(rc "$(stop "ok")" "$Q")" = 0 ] && ! grep -q "^Void: " "$Q/design/reviews/2026-01-01 0500 home.md" && [ "$(rc "$(art "$Q/index.html")" "$Q")" = 0 ] && [ "$(rc "$(ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"open http://localhost:3013\"}")" "$Q")" = 0 ]'
-check "once the screen is cleared, a pdf and a drawing reach the owner" '[ "$(rc "$(send "$Q/out/home.pdf")" "$Q")" = 0 ] && [ "$(rc "$(send "$Q/shots/home.svg")" "$Q")" = 0 ]'
+check "a review the reviewer subagent wrote stands and clears the screen" 'SID=u4; [ "$(rc "$(stop "ok")" "$Q")" = 0 ] && ! grep -q "^Void: " "$Q/design/reviews/2026-01-01 0500 home.md" && quiet "$(art "$Q/index.html")" "$Q"'
+check "once the screen is cleared, a pdf and a drawing get no notice" 'quiet "$(send "$Q/out/home.pdf")" "$Q" && quiet "$(send "$Q/shots/home.svg")" "$Q"'
 touch -t 202601010600 "$Q/index.html"; h "$(pw "$Q/index.html" "x" Edit)" "$Q" >/dev/null; touch -t 202601010550 "$Q/shots/ours.png" "$Q/shots/linear.png"
 review pass "2026-01-01 0700 home" 202601010700
-check "a passing review whose screenshots are all older than the last change does not clear it" 'h "$(art "$Q/index.html")" "$Q" 2>&1 | grep -q "has no screenshot taken after the last change of index.html"'
+check "a passing review whose screenshots are all older than the last change does not clear it" 'told "$(art "$Q/index.html")" "$Q" "has no screenshot taken after the last change of index.html"'
 echo ours2 > "$Q/shots/ours.png"; touch -t 202601010650 "$Q/shots/ours.png"
-check "a fresh screenshot of the screen in the review clears it" '[ "$(rc "$(art "$Q/index.html")" "$Q")" = 0 ]'
+check "a fresh screenshot of the screen in the review clears it" 'quiet "$(art "$Q/index.html")" "$Q"'
 SID=u4b; h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$Q" >/dev/null
 touch -t 202601010800 "$Q/index.html"; h "$(pw "$Q/index.html" "x" Edit)" "$Q" >/dev/null
-check "a screen that is not cleared holds the second stop too, twice at most, then lets go" 'a=$(rc "$(stop "Abre http://localhost:3013")" "$Q"); b=$(rc "$(ev Stop ",\"stop_hook_active\":true,\"last_assistant_message\":\"Abre http://localhost:3013\"")" "$Q"); c=$(rc "$(ev Stop ",\"stop_hook_active\":true,\"last_assistant_message\":\"Abre http://localhost:3013\"")" "$Q"); d=$(rc "$(ev Stop ",\"stop_hook_active\":true,\"last_assistant_message\":\"Abre http://localhost:3013\"")" "$Q"); [ "$a$b$c$d" = 2220 ] || { echo "$a$b$c$d"; false; }'
+check "a screen with no passing review never holds the end of the turn" 'told "$(stop "Abre http://localhost:3013")" "$Q" "" && told "$(ev Stop ",\"stop_hook_active\":true,\"last_assistant_message\":\"Abre http://localhost:3013\"")" "$Q" ""'
 
 # two sessions of one project: the reviewer one of them ran counts for the other, whose turn is open when the review is
 # written. A fresh project: nothing here ran a reviewer before
@@ -233,34 +163,32 @@ chg() { echo "<p>$2" > "$V/$1"; touch -t "$2" "$V/$1"; sh "$S/screens.sh" touch 
 at() { rv "$V" "$1" "$3" "$4" "${5:-}"; touch -t "$2" "$V/design/reviews/$1.md"; }
 st() { sh "$S/screens.sh" state "$V" "$@"; }
 sendall() { ev PreToolUse ",\"tool_name\":\"SendUserFile\",\"tool_input\":{\"files\":[$1],\"status\":\"normal\"}"; }
-bash_() { ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$1\"}"; }
 ans() { ev Stop ",\"cwd\":\"$V\",\"stop_hook_active\":false,\"last_assistant_message\":\"$1\""; }
 turn m1 "$V"
 for f in x y z; do chg $f/index.html 202601010100; done
 at y 202601010200 pass '- y/index.html'; at x 202601010300 fail '- `x/index.html`' c.png
-check "own review: a screen with its passing review is shown while another screen's newer review failed" '[ "$(rc "$(art "$V/y/index.html")" "$V")" = 0 ] && [ "$(rc "$(send "$V/y/index.html")" "$V")" = 0 ]'
-check "own review: the failed screen stays blocked" 'h "$(art "$V/x/index.html")" "$V" 2>&1 | grep -q "x.md, failed"'
+check "own review: a screen with its passing review gets no notice while another screen's newer review failed" 'quiet "$(art "$V/y/index.html")" "$V" && quiet "$(send "$V/y/index.html")" "$V"'
+check "own review: the failed screen gets it" 'told "$(art "$V/x/index.html")" "$V" "x.md, failed"'
 echo s > "$V/z/still.html"
-check "own review: a screen no review names stays blocked, and so does one that never changed" 'h "$(art "$V/z/index.html")" "$V" 2>&1 | grep -q "z/index.html has no review of its own" && [ "$(rc "$(art "$V/z/still.html")" "$V")" = 2 ]'
-check "own review: one call with a cleared and a failed screen is blocked" '[ "$(rc "$(sendall "\"$V/y/index.html\",\"$V/x/index.html\"")" "$V")" = 2 ]'
-check "own review: a call that also names what cannot be read is blocked" '[ "$(rc "$(sendall "\"$V/y/index.html\",\"$V/gone.png\"")" "$V")" = 2 ] && [ "$(rc "$(sendall "\"$V/y/index.html\",\"$T/elsewhere.html\"")" "$V")" = 2 ] && [ "$(rc "$(sendall "\"$V/y/index.html\",\"$V/x/index\\u002ehtml\"")" "$V")" = 2 ] && [ "$(rc "$(sendall "\"$V/y/index.html\",\"x/index.html\"")" "$V")" = 2 ]'
-check "own review: a shell open of the cleared file passes; of the failed one, of an address, or with anything else in the command, not" '[ "$(rc "$(bash_ "open $V/y/index.html")" "$V")" = 0 ] && [ "$(rc "$(bash_ "open $V/x/index.html")" "$V")" = 2 ] && [ "$(rc "$(bash_ "open http://localhost:3000")" "$V")" = 2 ] && [ "$(rc "$(bash_ "open $V/y/index.html; open http://localhost:3000")" "$V")" = 2 ]'
+check "own review: a screen no review names gets it, and so does one that never changed" 'told "$(art "$V/z/index.html")" "$V" "z/index.html has no review of its own" && told "$(art "$V/z/still.html")" "$V" ""'
+check "own review: one call with a cleared and a failed screen gets it" 'told "$(sendall "\"$V/y/index.html\",\"$V/x/index.html\"")" "$V" ""'
+check "own review: a call that also names what cannot be read gets it" 'told "$(sendall "\"$V/y/index.html\",\"$V/gone.png\"")" "$V" "" && told "$(sendall "\"$V/y/index.html\",\"$T/elsewhere.html\"")" "$V" "" && told "$(sendall "\"$V/y/index.html\",\"$V/x/index\\u002ehtml\"")" "$V" "" && told "$(sendall "\"$V/y/index.html\",\"x/index.html\"")" "$V" ""'
 sleep 1; turn m2 "$V"   # a new turn: these reviews stand for the reviewer's
-check "own review: an answer that links the cleared screen ends; the failed one, or an address, does not" '! h "$(ans "Veja [index.html](y/index.html).")" "$V" 2>&1 | grep -q "points at a screen" && h "$(ans "Veja y/index.html e x/index.html")" "$V" 2>&1 | grep -q "points at a screen" && h "$(ans "y/index.html em localhost:3000")" "$V" 2>&1 | grep -q "points at a screen"'
-check "own review: an answer that links the cleared screen and gives a local address does not end" 'r=0; for a in http://192.168.0.4:3000 10.0.0.5:3000 http://127.0.1.1:80 http://app.local:3000 "http://[::1]:5173"; do h "$(ans "y/index.html em $a")" "$V" 2>&1 | grep -q "points at a screen" || { echo "passed: $a"; r=1; }; done; [ $r = 0 ]'
+check "own review: an answer that links the cleared screen gets no notice; the failed one, or an address, does" 'quiet "$(ans "Veja [index.html](y/index.html).")" "$V" && told "$(ans "Veja y/index.html e x/index.html")" "$V" "" && told "$(ans "y/index.html em localhost:3000")" "$V" ""'
+check "own review: an answer that links the cleared screen and gives a local address gets it" 'r=0; for a in http://192.168.0.4:3000 10.0.0.5:3000 http://127.0.1.1:80 http://app.local:3000 "http://[::1]:5173"; do told "$(ans "y/index.html em $a")" "$V" "" || { echo "no notice: $a"; r=1; }; done; [ $r = 0 ]'
 mkdir -p "$V/x/kit"; echo x > "$V/x/Card.jsx"
-check "own review: a call that also sends a component, or a folder, waits for every screen; words do not count" '[ "$(rc "$(sendall "\"$V/y/index.html\",\"$V/x/Card.jsx\"")" "$V")" = 2 ] && [ "$(rc "$(sendall "\"$V/y/index.html\",\"$V/x/kit\"")" "$V")" = 2 ] && [ "$(rc "$(sendall "\"$V/y/index.html\",\"x/kit\"")" "$V")" = 2 ] && [ "$(rc "$(ev PreToolUse ",\"cwd\":\"$V/y\",\"tool_name\":\"SendUserFile\",\"tool_input\":{\"files\":[\"$V/y/index.html\"],\"caption\":\"Tela nova. Veja a/b.\"}")" "$V")" = 0 ]'
-check "own review: a picture follows the screens of the review that compares it" '[ "$(rc "$(send "$V/design/reviews/shots/a.png")" "$V")" = 0 ] && [ "$(rc "$(send "$V/design/reviews/shots/c.png")" "$V")" = 2 ] && [ "$(rc "$(send "$V/design/reviews/shots/old.png")" "$V")" = 2 ]'
+check "own review: a call that also sends a component, or a folder, asks for every screen; words do not count" 'told "$(sendall "\"$V/y/index.html\",\"$V/x/Card.jsx\"")" "$V" "" && told "$(sendall "\"$V/y/index.html\",\"$V/x/kit\"")" "$V" "" && told "$(sendall "\"$V/y/index.html\",\"x/kit\"")" "$V" "" && quiet "$(ev PreToolUse ",\"cwd\":\"$V/y\",\"tool_name\":\"SendUserFile\",\"tool_input\":{\"files\":[\"$V/y/index.html\"],\"caption\":\"Tela nova. Veja a/b.\"}")" "$V"'
+check "own review: a picture follows the screens of the review that compares it" 'quiet "$(send "$V/design/reviews/shots/a.png")" "$V" && told "$(send "$V/design/reviews/shots/c.png")" "$V" "" && told "$(send "$V/design/reviews/shots/old.png")" "$V" ""'
 echo new > "$V/design/reviews/shots/a.png"
-check "own review: a picture saved again after its review is not the one the reviewer saw" '[ "$(rc "$(send "$V/design/reviews/shots/a.png")" "$V")" = 2 ]'
+check "own review: a picture saved again after its review is not the one the reviewer saw" 'told "$(send "$V/design/reviews/shots/a.png")" "$V" ""'
 shot a 202601010150; at y2 202601010400 pass '- y/index.html'
 check "own review: with no screen named, one failed screen holds even when a newer review of another passed" 'o=$(st); [ $? = 1 ] && printf "%s" "$o" | grep -q "x.md, failed"'
 at x2 202601010500 pass '- x/index.html'
 check "own review: with no screen named, a changed screen no review names holds" 'o=$(st); [ $? = 1 ] && printf "%s" "$o" | grep -q "z/index.html has no review of its own"'
 at z 202601010510 pass '- z'
-check "own review: with every screen passed, a call that names none passes" 'st && [ "$(rc "$(bash_ "open http://localhost:3000")" "$V")" = 0 ]'
+check "own review: with every screen passed, an answer that names none gets no notice" 'st && quiet "$(ans "Abre http://localhost:3000")" "$V"'
 chg x/index.html 202601010600
-check "own review: a change of one screen after its review holds that screen alone" '[ "$(rc "$(art "$V/y/index.html")" "$V")" = 0 ] && h "$(art "$V/x/index.html")" "$V" 2>&1 | grep -q "x/index.html changed after the newest passing review" && ! st >/dev/null'
+check "own review: a change of one screen after its review counts for that screen alone" 'quiet "$(art "$V/y/index.html")" "$V" && told "$(art "$V/x/index.html")" "$V" "x/index.html changed after the newest passing review" && ! st >/dev/null'
 chg y/style.css 202601010600
 check "own review: a stylesheet beside the screen counts as its change" 'st "$V/y/index.html" | grep -q "y/style.css changed after"'
 chg lib/app.css 202601010600; shot d 202601010605
@@ -307,7 +235,7 @@ check "own review: 40 screens reviewed one by one clear a call that names none" 
 at r7 202601010200 fail "- s/7.html"
 check "own review: and one of the 40 that failed holds the call that names none" 'st | grep -q "r7.md, failed"'
 X=$T/slow; mkdir -p "$X"; cp -R "$S" "$X/scripts"; cp -R "$S/../templates" "$X/templates"; printf '#!/bin/sh\n[ "$1" = state ] && sleep 20\nexit 0\n' > "$X/scripts/screens.sh"
-check "own review: a check that runs out of time blocks, inside the hook's 5 seconds" 'b=$(date +%s); o=$(printf "%s" "$(art "$V/y/index.html")" | CLAUDE_PROJECT_DIR="$V" sh "$X/scripts/protocol.sh" 2>&1); [ $? = 2 ] && printf "%s" "$o" | grep -q "did not finish in time" && [ $(($(date +%s) - b)) -lt 5 ]'
+check "own review: a check that runs out of time says nothing and holds nothing, inside the hook's 5 seconds" 'SID=slow; b=$(date +%s); o=$(printf "%s" "$(art "$V/y/index.html")" | CLAUDE_PROJECT_DIR="$V" sh "$X/scripts/protocol.sh" 2>&1); [ $? = 0 ] && [ -z "$o" ] && [ $(($(date +%s) - b)) -lt 5 ]'
 # reviews from before Screens: existed keep answering for what no other review names
 L=$T/legacy; V=$L; mkdir -p "$L"; sh "$S/project.sh" init "$L" >/dev/null; mkdir -p "$L/x" "$L/y" "$L/design/reviews/shots"
 shot a 202601010150; shot b 202601010150; chg x/index.html 202601010100; chg y/index.html 202601010100
@@ -323,7 +251,8 @@ track '- [ ] ui-spec | Screens | card: designer | needs: flows | evidence:'
 SID=u5; h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$P" >/dev/null; sleep 1
 echo '<div>' > "$P/content/shell.html"
 check "screen code a shell command wrote while the design is open cannot end the turn quietly" 'o=$(h "$(stop "ok")" "$P" 2>&1); [ $? = 2 ] && printf "%s" "$o" | grep -q "changed screen or video code by a shell command while its design is not done: content/shell.html"'
-check "and it is recorded for the review gate" 'h "$(art "$P/content/shell.html")" "$P" 2>&1 | grep -q "content/shell.html changed and design/reviews/ holds no review"'
+check "and it is recorded for the review notice" 'told "$(art "$P/content/shell.html")" "$P" "content/shell.html changed and design/reviews/ holds no review"'
+check "an unmet design gate still holds the second stop, twice at most, then lets go" 'SID=u5; r=; for i in 1 2 3; do r=$r$(rc "$(ev Stop ",\"stop_hook_active\":true,\"last_assistant_message\":\"ok\"")" "$P"); done; [ $r = 220 ] || { echo "$r"; false; }'
 SID=u6; h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$P" >/dev/null; sleep 1; echo '<p>' > "$P/design/mock.html"
 check "a mockup a shell command wrote under design/ is the designer's" '! h "$(stop "ok")" "$P" 2>&1 | grep -q "by a shell command"'
 mkdir -p "$P/src/design"; SID=u7; h "$(ev UserPromptSubmit ",\"prompt\":\"x\"")" "$P" >/dev/null; sleep 1; echo 'x' > "$P/src/design/B.tsx"

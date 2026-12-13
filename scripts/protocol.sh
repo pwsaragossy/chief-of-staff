@@ -46,9 +46,8 @@ wk=$root; [ -z "$lite" ] && { cos_workdir "$root" "${CLAUDE_PROJECT_DIR:-$PWD}";
 if [ -n "$lite" ]; then lname=; lib=/nonexistent-library; lst=1
 else lname=$(cos_libname "$root" "${CLAUDE_PROJECT_DIR:-$PWD}"); lib=$(cos_libpath "$root" "$lname"); lst=$?; fi
 L="$(dirname "$0")/library.sh"; TAB=$(printf '\t'); TS="$(dirname "$0")/track.sh"
-# screens: the design gate before screen code, the review gate before the owner sees a screen (screens.sh)
+# screens: the design gate before screen code, the notice when the owner is shown a screen with no passing review (screens.sh)
 SC="$(dirname "$0")/screens.sh"
-REVIEW_HOW="Run the independent reviewer as a subagent ('Role card: reviewer'). It opens the screen and the 1-2 reference apps the designer named, saves a screenshot of each, compares them side by side (layout, hierarchy, type, spacing, states) and writes design/reviews/<YYYY-MM-DD HHMM> <screen>.md with 'Verdict: pass' or 'Verdict: fail', a 'References:' section (the apps, with links), a 'Screens:' section (one line per file or folder of the project it judged: this screen alone) and a 'Side by side:' section (the paths of the saved screenshots, this screen and the reference). A screen that fails is fixed and reviewed again; it never reaches the owner. Where things stand: sh \"$SC\" state <project folder>."
 SYSTEM_HOW="Nothing on a screen or in a video is built before the owner picked its design system, piece by piece, in design/SYSTEM.md (template: $(cd "$(dirname "$0")/../templates/design" && pwd -P)/SYSTEM.md): typography, colours, components, motion for screens; tone, rhythm and script, with typography, colours and motion, for video. For each open piece: (1) its specialist as a subagent (Role card: designer for the visual pieces; tone, rhythm or script for the video ones) first runs a fresh web search of what the top of the market shipped in the last months (the library and memory never replace it) and writes design/options/<piece>.md: Piece:, Researched: <today>, Searches: (each search run this turn, exactly as typed, or the link fetched), then 2-3 sections '## Option <letter>: <name>' (what the project already uses may be one: '## Option A (current)' with From: its file and What we take:), each with Link: (the exact page: the component on its gallery, the screen of a real app, the video at its timestamp), Date: (when that work was published or last updated) and What we take:; (2) the independent reviewer as a subagent (Role card: reviewer) opens every link and writes design/reviews/options/<YYYY-MM-DD HHMM> <piece>.md with Options:, Verdict: and Links checked: (per link: status <HTTP code>, the date on the page, keep or reject and why); it rejects an old, weak or broken reference; (3) the coordinator shows the owner the reviewed options only, the owner picks, the coordinator writes Status: chosen, Options: and Pick: (the picked link) in the piece and records the owner's OK: sh \"$(dirname "$0")/track.sh\" ok <project folder> design:<piece> <the owner's words>. Nobody else picks between the references. After that, screens and videos follow the system without asking again; something the system does not cover becomes a new open piece. Where things stand: sh \"$SC\" system <project folder> screens|video."
 # a path with .., symlinks and letter case resolved (macOS ignores case); "" when a part that does not exist yet holds ..
 real() { realp "$1" | tr 'A-Z' 'a-z'; }
@@ -84,7 +83,7 @@ othersran() { [ -f "$runs" ] && awk -v me="$sid" -v now="$(date +%s)" -v m="$(da
     if (!on[$2] && m >= s[$2] && m <= $1 + 5) ok = 1 }
   END { for (i in on) if (on[i] && m >= s[i]) ok = 1; exit !ok }' "$runs"; }
 # shownstate: the review state of what this event shows the owner: each page, picture or video it names by a plain path
-# that exists (a published or sent file; a shell "open" of absolute paths and nothing else; a path in the answer).
+# that exists (a published or sent file; a path in the answer).
 # Anything it cannot read for sure (an address, a JSON escape, a root: folder, a path not found) asks for every screen
 SHOWN='\.(html?|png|jpe?g|webp|gif|avif|svg|pdf|mp4|mov|webm|m4v|mkv)'
 shownstate() {
@@ -93,16 +92,13 @@ shownstate() {
     Stop) _m=$(printf '%s' "$in" | sed -nE 's/.*"last_assistant_message" *: *"(([^"\\]|\\.)*)".*/\1/p' | head -n 1 | sed -E 's/\\[nrt"]/ /g; s/\[[^][]*\]\(/ (/g')
       printf '%s' "$_m" | grep -Eqi 'localhost|(^|[^0-9.])(127|10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]|0\.0\.0\.0|\[::1?\]|[a-z0-9]\.local([^a-z0-9]|$)|screenshot' ||
         _l=$(printf '%s' "$_m" | grep -oiE "[^][ ()\`\"'<>|,;*]+$SHOWN([^A-Za-z0-9]|\$)" | sed -E 's/[^A-Za-z0-9]$//') ;;
-    *) if [ "$(jget tool_name)" = Bash ]; then
-        _l=$(printf '%s' "$in" | sed -nE 's/.*"command" *: *"(([^"\\]|\\.)*)".*/\1/p' | head -n 1 |
-          grep -E '^ *(open|xdg-open)( +(/[A-Za-z0-9._/@+-]+|\\"/[^"\\$`]+\\"))+ *$' | sed -E 's/^ *(open|xdg-open) +//; s/\\"/"/g' | grep -oE '"[^"]+"|[^ "]+' | tr -d '"')
-      else case $in in *'"root"'*) ;; *)
+    *) case $in in *'"root"'*) ;; *)
 _j=$(printf '%s' "$in" | grep -oE '"([^"\\]|\\.)*"' | sed 's/^"//; s/"$//')
         _l=$(printf '%s\n' "$_j" | grep -iE "$SHOWN\$")
         # anything else of the project in the same call (a folder, a component, a zip) may hold any screen
         printf '%s\n' "$_j" | grep -viE "$SHOWN\$" | { while IFS= read -r _s; do
           case $_s in /*) ;; */*|*.*) [ -d "$_cwd" ] || { case $_s in */*) exit 0 ;; esac; continue; }; _s=$_cwd/$_s ;; *) continue ;; esac
-          [ "$_s" != "$_cwd" ] && [ -e "$_s" ] && case $(realp "$_s") in "$_wr"/*) exit 0 ;; esac; done; exit 1; } && _l= ;; esac; fi ;; esac ;; esac
+          [ "$_s" != "$_cwd" ] && [ -e "$_s" ] && case $(realp "$_s") in "$_wr"/*) exit 0 ;; esac; done; exit 1; } && _l= ;; esac ;; esac ;; esac
   while IFS= read -r _s; do [ -n "$_s" ] || continue
     case $_s in *\\*) set --; break ;; /*) ;; *) [ -d "$_cwd" ] || { set --; break; }; _s=$_cwd/$_s ;; esac
     _s=$(realp "$_s"); case $_s in "$_wr"/*) [ -f "$_s" ] && { set -- "$@" "$_s"; continue; } ;; esac
@@ -110,13 +106,11 @@ _j=$(printf '%s' "$in" | grep -oE '"([^"\\]|\\.)*"' | sed 's/^"//; s/"$//')
   done <<EOF
 $_l
 EOF
-  # a hook killed at its own time limit blocks nothing, so a check that runs out of time here says no
-  # ponytail: about 80 screens reviewed one by one fit; a project with more names the file it shows
-  # (the turn's end runs other steps before this one; a pre-tool call has the hook almost to itself)
-  _t=2; [ "$(jget hook_event_name)" = PreToolUse ] && _t=3
-  cos_limit $_t sh "$SC" state "$wk" "$@"; _x=$?
-  [ $_x != 124 ] || echo "the check of every screen of the project did not finish in time; show the screen by its own file, so only its review is checked"
-  return $_x; }
+  # ponytail: a check that runs out of time says nothing: this is a notice, not a gate
+  cos_limit 2 sh "$SC" state "$wk" "$@"; _x=$?
+  [ $_x = 124 ] && return 0; return $_x; }
+# plain TEXT: one line, safe inside a JSON string
+plain() { printf '%s' "$1" | tr '\n' ' ' | tr -d '"\\\000-\037'; }
 # frozen: what the owner approved and froze, from the decisions in force that start with "Frozen:" and name
 # "freeze: <path>, <path>" (relative to the project, or absolute inside it), each resolved like a written path. The
 # project's own control files and the project folder itself never freeze: a session must still record and hand off
@@ -352,7 +346,7 @@ $p"; fi ;;
         BEGIN { t = k(ENVIRON["B"]); x = e(ENVIRON["B"]) } $0 != ENVIRON["B"] && length(t) > 2 && e($0) == x && k($0) == t { print; exit }' | tr -d '"\\\000-\037')
       [ -n "$nd" ] && printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"chief-of-staff: %s has nearly the same name as %s in the same folder: check whether one duplicates the other."}}\n' "$(printf '%s' "${fp0##*/}" | tr -d '"\\\000-\037')" "$nd" ;; esac; fi
     # screens: a review is checked as it is written (an incomplete one is rejected now, while the reviewer has it in
-    # context); a change of screen code is recorded for the review gate, and once per turn the session is told what
+    # context); a change of screen code is recorded for the review notice, and once per turn the session is told what
     # a screen needs before the owner sees it (one JSON per hook: not on a write that already got the notice above)
     if [ -z "$lite" ] && [ "${ok:-}" = 1 ] && sfp=$(inroot "$fp0"); then rr=$(cd "$wk" && pwd -P); case $sfp in
       "$rr"/design/reviews/options/*.md)   # a reference review: every link of the proposal, opened, with its verdict
@@ -378,7 +372,7 @@ $p" >&2; exit 2; } ;;
           if [ ! -f "$st/screens" ] && [ -z "${nd:-}" ]; then : > "$st/screens"
             ns=; sh "$SC" system "$wk" "$sk" >/dev/null 2>&1; [ $? = 4 ] && ns=" This project keeps no design system yet: propose it to the owner now, before the next new screen or video (which waits for it). Copy the template to design/SYSTEM.md; for each piece, what the project already uses is one option ('## Option A (current)' with From: its file) beside 1-2 fresh references from web research; the reviewer opens every link; the owner picks."
             [ "$sk" = video ] && what="video (a composition or a render)" || what="screen code"
-            said=1; printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"chief-of-staff: this turn changes %s (%s). It follows the project design system (design/SYSTEM.md) and reaches the owner only after the independent reviewer (Role card: reviewer) compared it side by side with the references the owner picked (saved screenshots or stills of both) and wrote design/reviews/<YYYY-MM-DD HHMM> <name>.md with Verdict: pass, References: and Side by side:. Showing it before a passing review (an Artifact, a file sent, a link or a localhost address in the answer) is blocked.%s"}}\n' "$what" "$(printf '%s' "${sfp#"$rr/"}" | tr -d '"\\\000-\037')" "$ns"
+            said=1; printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"chief-of-staff: this turn changes %s (%s). It follows the project design system (design/SYSTEM.md). Before the owner sees it, the independent reviewer (Role card: reviewer) compares it side by side with the references the owner picked (saved screenshots or stills of both) and writes design/reviews/<YYYY-MM-DD HHMM> <name>.md with Verdict:, Screens:, References: and Side by side:. Shown without a passing review, nothing is blocked: tell the owner so in one short line.%s"}}\n' "$what" "$(printf '%s' "${sfp#"$rr/"}" | tr -d '"\\\000-\037')" "$ns"
           fi
         fi ;; esac; fi
     # In a large task the request's real deliverables are counted, and the list goes to the owner once, before the
@@ -408,7 +402,7 @@ $p" >&2; exit 2; } ;;
         cards=$(ls "$SPEC" "$TPLS" 2>/dev/null | sed -n 's/\.md$//p' | sort -u | tr '\n' ' ')
         echo "Blocked by chief-of-staff: every subagent brief names its role card. Add the line 'Role card: <role>' (the role name is enough, for example 'Role card: researcher'), and tell the subagent to read $SPEC/<role>.md itself; do not paste the card. Cards: ${cards:-none found}. For a search or file-reading helper, write 'Role card: utility'." >&2
         exit 2 ;;
-      Artifact|SendUserFile)   # a page, a picture or a video put in front of the owner: only after its review passed
+      Artifact|SendUserFile)   # a page, a picture or a video put in front of the owner: with no passing review, a notice
         [ -n "$project" ] || exit 0
         case $(jget action) in ''|publish) ;; *) exit 0 ;; esac
         # a page or file that carries references the reviewer has not cleared does not reach the owner either
@@ -422,10 +416,11 @@ $p" >&2; exit 2; } ;;
           done || exit 2
         fi
         case $(printf '%s' "$in" | tr 'A-Z' 'a-z') in *.html\"*|*.htm\"*|*.png\"*|*.jpg\"*|*.jpeg\"*|*.webp\"*|*.gif\"*|*.avif\"*|*.svg\"*|*.pdf\"*|*.mp4\"*|*.mov\"*|*.webm\"*|*.m4v\"*|*.mkv\"*) ;; *) exit 0 ;; esac
+        [ ! -f "$st/unreviewed" ] || exit 0   # once per turn
         why=$(shownstate) && exit 0
-        echo "Blocked by chief-of-staff: the project's screens are not cleared to reach the owner: $why
-$REVIEW_HOW" >&2
-        exit 2 ;;
+        : > "$st/unreviewed"
+        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"chief-of-staff: what this call shows has no passing review yet (%s). Nothing is blocked. Tell the owner so in one short line when you show it, and offer the review: the independent reviewer as a subagent (Role card: reviewer) compares it side by side with its references."}}\n' "$(plain "$why")"
+        exit 0 ;;
       Write|Edit|MultiEdit|NotebookEdit|Bash)   # the marker says where the library lives: only the owner edits it
         [ -n "$lite" ] && exit 0
         # macOS file names ignore case: .CHIEF-OF-STAFF is the marker, and so is .owner-oK with a Kelvin sign (cos_fold)
@@ -441,13 +436,6 @@ $REVIEW_HOW" >&2
               ! printf '%s' "$lc" | sed -nE 's/.*"command" *: *"(([^"\\]|\\.)*)".*/\1/p' | head -n 1 |
                 grep -Eq '^ *git +(add|commit|status)( +([-a-z0-9._/]+|-m +\\"[a-z0-9 ._,:-]*\\"))* *$'; then
               echo "Blocked by chief-of-staff: DECISIONS.md is written by the project's coordinator. Read it with the Read or Grep tool; record a decision with sh \"$TS\" decide <project> \"<decision>\" <who>; what the owner froze, dropped or lifted goes to the coordinator." >&2; exit 2
-            fi
-            # opening a page or a local server in the owner's browser is showing the screen (opens.awk reads what the
-            # command runs; an awk that fails holds the call). A word in a script or a headless test shows nothing
-            if [ -n "$project" ] && printf '%s' "$lc" | grep -Eq 'open|start|browser|firefox|chrom|safari|edge|osascript|head(ed|less)|playwright|webdriver|devtools|--ui|ffplay|mpv|vlc|qlmanage' &&
-              { op=$(printf '%s' "$in" | ROOT="$(cd "$wk" && pwd -P)" LC_ALL=C awk -f "$(dirname "$0")/opens.awk" 2>/dev/null) || op=open; [ -n "$op" ]; }; then
-              why=$(shownstate) || { echo "Blocked by chief-of-staff: this opens a screen for the owner, and the project's screens are not cleared to reach the owner: $why
-$REVIEW_HOW" >&2; exit 2; }
             fi
             # ponytail: a word list, not a shell parser; the files are also read-only on disk.
             # A command that names them and could write them is blocked
@@ -786,24 +774,20 @@ Close each item with its proof file (evidence: path relative to the project fold
           [ -n "$op" ] && { printf '%s\n' "$op" | while IFS= read -r f; do grep -qi '^void:' "$f" || printf '\nVoid: written without fresh web research in its turn (%s)\n' "$(date '+%F %H:%M')" >> "$f"; done
             sgaps="${sgaps:+$sgaps }A proposal in design/options/ was written this turn without a web search, so it is void. $SYSTEM_HOW"; }
         fi
-        # a screen review is the independent reviewer's: one written this turn with no reviewer subagent run (here or
-        # in the background in the last 3 hours) is made void, so it never clears a screen
+        # a review is the independent reviewer's: one written this turn with no reviewer subagent run (here or in the
+        # background in the last 3 hours) is made void, so it clears nothing. A reference review holds the owner's
+        # pick, so the turn also fixes it; a screen review only leaves its screen with no passing review
         rv=$(find "$wk/design/reviews" -name '*.md' -type f -cnewer "$st/start" 2>/dev/null)
         # another session's reviewer counts too: its review is new to this turn, not written by it
         [ -n "$rv" ] && rv=$(printf '%s\n' "$rv" | while IFS= read -r f; do othersran "$f" || printf '%s\n' "$f"; done)
         if [ -n "$rv" ] && [ "$reviewers" -lt 1 ] && ! awk -v now="$(date +%s)" '$2 == "reviewer" && now - $1 < 10800 { f = 1 } END { exit !f }' "$st.bg" 2>/dev/null; then
           printf '%s\n' "$rv" | while IFS= read -r f; do grep -qi '^void:' "$f" || printf '\nVoid: written without the independent reviewer subagent (%s)\n' "$(date '+%F %H:%M')" >> "$f"; done
-          sgaps="${sgaps:+$sgaps }A screen review in design/reviews/ was written this turn without the independent reviewer subagent, so it is void. $REVIEW_HOW"
+          case $rv in */design/reviews/options/*) sgaps="${sgaps:+$sgaps }A reference review in design/reviews/options/ was written this turn without the independent reviewer subagent, so it is void. $SYSTEM_HOW" ;; esac
         fi
       fi
       # references shown to the owner before the reviewer opened every one of them
       ul=$(sh "$SC" unreviewed "$wk" 2>/dev/null | while IFS= read -r u; do [ -n "$u" ] && case $in in (*"$u"*) printf '%s ' "$u" ;; esac; done)
       [ -n "$ul" ] && sgaps="${sgaps:+$sgaps }This answer shows the owner references the independent reviewer has not cleared ($ul): the owner sees only references whose reviewer opened every link and passed them (design/reviews/options/, newer than the proposal). Run the reviewer, then show the options again."
-      # a screen or a video pointed at the owner (a localhost address, a page, a screenshot, a video) before its review passed
-      if printf '%s' "$in" | grep -Eqi 'localhost:[0-9]|127\.0\.0\.1|0\.0\.0\.0:[0-9]|\.html?([^a-z]|$)|\.(png|jpe?g|webp|gif|avif|svg|pdf|mp4|mov|webm|m4v|mkv)([^a-z0-9]|$)|screenshot'; then
-        w=$(shownstate) || sgaps="${sgaps:+$sgaps }This answer points at a screen, and the project's screens are not cleared to reach the owner: $w
-$REVIEW_HOW Then rewrite the answer: a screen that failed is not shown."
-      fi
       [ -n "$sgaps" ] && reason="${reason:+$reason }$sgaps"
     fi
     # what the owner froze, changed this turn by a shell command (a Write or an Edit of it is blocked before it runs);
@@ -826,12 +810,18 @@ $lslow"
       "$(date '+%F %T')" "$(date +%s)" "$sid" "${project:--}" "$substantive" "$agents" "$specialists" "$reviewers" \
       "$([ -f "$st/library" ] && echo 1 || echo 0)" "$([ -f "$st/web" ] && echo 1 || echo 0)" "$([ -f "$st/saved" ] && echo 1 || echo 0)" \
       "$(printf '%s' "$gaps" | grep -c .)" "${pushed:-false}" "$violation" "$(printf '%s' "$lgaps" | grep -c .)" "$([ $lst = 0 ] && echo 0 || echo 1)" "$(count rejected)" "$(printf '%s' "$lslow" | grep -c .)" >> "$([ -n "$lite" ] && echo "$DATA/protocol.log" || echo "$root/.protocol.log")"
-    # a screen that is not cleared still holds the second stop, twice more at most (a block that never lets go could
-    # trap a session that cannot run the reviewer); every other reason lets go on the second stop
+    # an unmet design gate still holds the second stop, twice more at most (a block that never lets go could trap a
+    # session that cannot run the reviewer); every other reason lets go on the second stop
     if [ "$pushed" = true ]; then
       [ -n "$sgaps" ] && [ "$(count screenpush)" -lt 2 ] && { mark screenpush; echo "Still not cleared: $sgaps" >&2; exit 2; }
+      reason=; fi
+    if [ -z "$reason" ]; then
+      # the answer points the owner at a screen or a video (a localhost address, a page, a screenshot) with no passing
+      # review: one line the owner reads, once per turn. The answer stands as it is
+      if [ -n "$project" ] && [ ! -f "$st/unreviewed" ] && printf '%s' "$in" | grep -Eqi 'localhost:[0-9]|127\.0\.0\.1|0\.0\.0\.0:[0-9]|\.html?([^a-z]|$)|\.(png|jpe?g|webp|gif|avif|svg|pdf|mp4|mov|webm|m4v|mkv)([^a-z0-9]|$)|screenshot'; then
+        w=$(shownstate) || { : > "$st/unreviewed"; printf '{"systemMessage":"chief-of-staff: this answer points at a screen with no passing review yet (%s)"}\n' "$(plain "$w")"; }
+      fi
       exit 0; fi
-    [ -n "$reason" ] || exit 0
     echo "$reason" >&2
     exit 2
     ;;
