@@ -144,7 +144,7 @@ check "an agent cannot write the owner.s OKs or the plugin.s data" '[ "$(rc "$(w
 # video: renders and compositions
 turn d5; : > "$D/video/out.mp4"
 check "a render a shell command wrote while the video pieces are open cannot end the turn quietly" 'o=$(h "$(stop "ok")" 2>&1); [ $? = 2 ] && printf "%s" "$o" | grep -q "video/out.mp4"'
-check "and a video is not sent to the owner before its side-by-side review" 'h "$(send "$D/video/out.mp4")" 2>&1 | grep -q "not cleared to reach the owner"'
+check "and a video sent to the owner before its side-by-side review goes with a notice" 'o=$(h "$(send "$D/video/out.mp4")" 2>/dev/null) && printf "%s" "$o" | grep -q "no passing review yet"'
 for p in tone rhythm script; do sys $p "Status: not applicable|Why: a test fixture"; ok $p "$D" "not needed" >/dev/null; done
 check "with every video piece picked, video code opens" '[ "$(rc "$(w "$D/video/index.html" "<div data-composition-id=\\\"m\\\">")")" = 0 ]'
 printf -- '---\ntrack: software\nstage: 1\n---\n## Stage 1: Video\n- [ ] cut | Cut | card: rhythm | needs: - | video: video/* | evidence:\n- [ ] review-1 | Review | card: reviewer | needs: cut | evidence:\n' > "$D/TRACK.md"

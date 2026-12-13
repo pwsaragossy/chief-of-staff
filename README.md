@@ -294,17 +294,19 @@ shown in one session only, answered or not (`kb-offered` in the data folder; del
   real apps, with links) and a `Library:` line, or marked not applicable with `why:`. The block tells the agent to
   run the designer: fresh web research first, 1-2 real reference apps, then the design, with mockups under `design/`, which is
   never held. Screen code a shell command wrote is caught at the end of the turn (pushed once). A project with no
-  design item is not held: once per turn it is told what a screen needs. **No screen to the owner before its
-  review**: every change of a screen file is recorded; an `Artifact` publish, a `SendUserFile` of a page, a
-  picture, a drawing (svg) or a pdf, and a shell command that opens any of them or a local server on the owner's screen (`scripts/opens.awk` reads what the command runs: a word in a script, or a headless browser, opens nothing) are blocked until the newest review in `design/reviews/`
-  that names that screen under `Screens:` says `Verdict: pass`, is newer than the screen's last change and holds a
-  screenshot taken after it. One screen's failed review does not hold another screen. A picture follows the screens of
-  the review that compares it. A call that does not say which screen it shows (a local server, a path the check cannot
-  read) waits for every screen of the project. A review with no `Screens:`, written before that section existed (older than every
+  design item is not held: once per turn it is told what a screen needs. **A screen shown without its
+  review gets a notice, never a block**: every change of a screen file is recorded; when an `Artifact` publish or a
+  `SendUserFile` carries a page, a picture, a drawing (svg), a pdf or a video, or an answer points at one (or at a localhost
+  address), and the screen has no passing review, the call and the answer go through. The session is told to say so
+  to the owner in one line, or, at the end of the answer, the owner reads the line itself: one notice per turn.
+  Shell commands are not looked at. A screen has a passing review when the newest review in `design/reviews/`
+  that names it under `Screens:` says `Verdict: pass`, is newer than the screen's last change and holds a
+  screenshot taken after it. One screen's failed review says nothing about another screen. A picture follows the screens of
+  the review that compares it. A call that does not say which screen it shows (a localhost address in an answer, a path the check
+  cannot read) asks for every screen of the project. A review with no `Screens:`, written before that section existed (older than every
   review that has one), answers for the screens no other review names. A shared stylesheet or script no review names
-  holds every screen once it changes; a shared component does so only for the reviews that name it. An answer
-  that points at a screen (a localhost address, a page, a picture, a drawing, a pdf) is pushed at the end of the turn, and that push
-  holds the second stop too, twice at most. A review is rejected on save without `Verdict:`, a `Screens:` section
+  counts for every screen once it changes; a shared component does so only for the reviews that name it. A review is
+  rejected on save without `Verdict:`, a `Screens:` section
   (the project files or folders it judged), a `References:` section
   with links and a `Side by side:` section naming two different, non-empty saved screenshots (this screen and the
   reference); one written with no reviewer subagent running, in this session or another of the same project, is made void. Paths are compared as the disk
@@ -441,11 +443,9 @@ What is ours, with no equivalent found in ECC:
   by its composition markers or its file extension; a video made another way is held only by a `video:` item.
 - The screen gates know a screen file by its extension (and, for scripts and native code, by a UI framework in its
   text), and a shown screen by the tool (`Artifact`, `SendUserFile`) or by words in the answer. A screen opened in
-  the browser pane to check one's own work (`preview_start`) is not blocked: that is how the builder and the
-  reviewer see it, and the owner can see that pane. Pointing the owner at a screen in the answer is pushed at most
-  three times per turn, not locked. A shell command that writes screen code is caught at the end of the turn, not
-  before. The review gate checks the review's form and its times, not its judgement: the newest passing review clears
-  every screen of the project, and a design item's evidence is checked for references and the library, not for
+  the browser pane or by a shell command gets no notice. A shell command that writes screen code is caught at the end of the turn, not
+  before. The review notice reads the review's form and its times, not its judgement: a review clears
+  the screens it names, and a design item's evidence is checked for references and the library, not for
   quality. A screen changed in the same second as its review counts as changed after it.
 - A track gate checks that a proof file exists, not what it says. An agent can still write a
   thin file; the stage's reviewer item, which can never be skipped, is where that is caught.
