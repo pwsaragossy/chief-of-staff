@@ -296,15 +296,21 @@ shown in one session only, answered or not (`kb-offered` in the data folder; del
   never held. Screen code a shell command wrote is caught at the end of the turn (pushed once). A project with no
   design item is not held: once per turn it is told what a screen needs. **No screen to the owner before its
   review**: every change of a screen file is recorded; an `Artifact` publish, a `SendUserFile` of a page, a
-  picture, a drawing (svg) or a pdf, and a shell `open` of any of them or of a local server are blocked until the newest review in `design/reviews/`
-  says `Verdict: pass`, is newer than every change and holds a screenshot taken after the last change. An answer
+  picture, a drawing (svg) or a pdf, and a shell command that opens any of them or a local server on the owner's screen (`scripts/opens.awk` reads what the command runs: a word in a script, or a headless browser, opens nothing) are blocked until the newest review in `design/reviews/`
+  that names that screen under `Screens:` says `Verdict: pass`, is newer than the screen's last change and holds a
+  screenshot taken after it. One screen's failed review does not hold another screen. A picture follows the screens of
+  the review that compares it. A call that does not say which screen it shows (a local server, a path the check cannot
+  read) waits for every screen of the project. A review with no `Screens:`, written before that section existed (older than every
+  review that has one), answers for the screens no other review names. A shared stylesheet or script no review names
+  holds every screen once it changes; a shared component does so only for the reviews that name it. An answer
   that points at a screen (a localhost address, a page, a picture, a drawing, a pdf) is pushed at the end of the turn, and that push
-  holds the second stop too, twice at most. A review is rejected on save without `Verdict:`, a `References:` section
+  holds the second stop too, twice at most. A review is rejected on save without `Verdict:`, a `Screens:` section
+  (the project files or folders it judged), a `References:` section
   with links and a `Side by side:` section naming two different, non-empty saved screenshots (this screen and the
-  reference); one written in a turn that ran no reviewer subagent is made void. Paths are compared as the disk
+  reference); one written with no reviewer subagent running, in this session or another of the same project, is made void. Paths are compared as the disk
   resolves them (`..`, symlinks, letter case), and a design item's evidence is one file of the project named by a
   plain relative path. A designer subagent cannot finish without a `References:` section.
-  `sh scripts/screens.sh state <project>` says where the project stands.
+  `sh scripts/screens.sh state <project> [<file>...]` says where the project, or one screen, stands.
 - The design system (`design/SYSTEM.md`, from `templates/design/SYSTEM.md`), in a project folder that keeps one.
   **The owner picks every piece before anything is built on it**: typography, colors, components and motion for
   screens; tone, rhythm and script (with typography, colors and motion) for video. Screen code and video code (a
