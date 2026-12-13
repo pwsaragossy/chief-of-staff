@@ -248,11 +248,28 @@ JUDGE='function in_(e, p) { e = tolower(e); p = tolower(p); return e == p || ind
       if (cm[i] >= gm[o]) { gm[o] = cm[i]; gw[o] = cf[i] } }
     for (k = 1; k <= q; k++) if (g[k]) for (i = 1; i <= c; i++) if (cm[i] >= gm[g[k]] && names(g[k], cf[i])) { gm[g[k]] = cm[i]; gw[g[k]] = cf[i] }
     for (i = 1; i <= q; i++) print 0 "\037" rv[g[i]] "\037" gm[g[i]] "\037" gw[g[i]] "\037" }'
+# review FILE: prints the verdict of a complete review; 1 + what it lacks
+review() {
+    f=$1; [ -f "$f" ] || { echo "no such file"; return 1; }; d=${f%/*}; root=${d%/design/reviews*}; p=
+    v=$(sed -n 's/\r$//; s/^[#*_ ]*[Vv]erdict[*_ ]*: *[*_]*\([A-Za-z]*\).*/\1/p' "$f" | head -n 1 | tr 'A-Z' 'a-z')
+    case $v in pass|fail) ;; *) p="$p- a 'Verdict: pass' or 'Verdict: fail' line
+" ;; esac
+    grep -qi '^void:' "$f" && p="$p- it is void: $(grep -i '^void:' "$f" | head -n 1 | cut -c7-)
+"
+    block "$f" 'references?' | grep -Eq 'https?://' || p="$p- a 'References:' section with the link of each reference app the designer named
+"
+    # the side by side: at least two saved screenshots that exist (this screen and the reference), by path
+    # distinct by content: one picture named twice, or two empty files, is no comparison
+    n=$(shots "$f" "$d" "$root" | while IFS= read -r i; do cksum < "$i"; done | sort -u | wc -l | tr -d ' ')
+    [ "${n:-0}" -ge 2 ] || p="$p- a 'Side by side:' section naming at least two different saved screenshots that exist: this screen and the reference app (found $n)
+"
+    [ -z "$p" ] && { echo "$v"; return 0; }
+    printf '%s' "$p"; return 1; }
 # answers REVIEW LAST FILE UNNAMED: 0 when the review passed, is newer than the last change (LAST, of FILE; the same second counts
 # as a change after it), and one of its screenshots, this screen's own, was taken after it: a review of an older picture does not
 # clear a newer screen. Prints why not
 answers() { _r=${1#"$dir/"}; _n=; [ "$4" = 1 ] && _n=" (it has no Screens: section, so it answers for every screen no other review names)"
-  _v=$(sh "$0" review "$1") || { printf 'the newest review, %s, is not complete%s:\n%s\n' "$_r" "$_n" "$_v"; return 1; }
+  _v=$(review "$1") || { printf 'the newest review, %s, is not complete%s:\n%s\n' "$_r" "$_n" "$_v"; return 1; }
   [ "$_v" = fail ] && { echo "the newest review, $_r, failed: fix the screen and review it again$_n"; return 1; }
   [ "$2" -lt "$(mtime "$1")" ] || { echo "$3 changed after the newest passing review, $_r$_n"; return 1; }
   shots "$1" "${1%/*}" "$dir" | { while IFS= read -r _i; do [ "$(mtime "$_i")" -ge "$2" ] && exit 0; done; exit 1; } ||
@@ -414,22 +431,7 @@ $v
       [ -n "$h0" ] && [ "$h0" = "$hn" ] && git -C "$dir" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 &&
         git -C "$dir" diff --quiet HEAD -- "$f" 2>/dev/null && continue
       printf '%s\n' "$f"; sh "$0" touch "$dir" "$f"; done ;;
-  review)
-    f=$2; [ -f "$f" ] || { echo "no such file"; exit 1; }; d=${f%/*}; root=${d%/design/reviews*}; p=
-    v=$(sed -n 's/\r$//; s/^[#*_ ]*[Vv]erdict[*_ ]*: *[*_]*\([A-Za-z]*\).*/\1/p' "$f" | head -n 1 | tr 'A-Z' 'a-z')
-    case $v in pass|fail) ;; *) p="$p- a 'Verdict: pass' or 'Verdict: fail' line
-" ;; esac
-    grep -qi '^void:' "$f" && p="$p- it is void: $(grep -i '^void:' "$f" | head -n 1 | cut -c7-)
-"
-    block "$f" 'references?' | grep -Eq 'https?://' || p="$p- a 'References:' section with the link of each reference app the designer named
-"
-    # the side by side: at least two saved screenshots that exist (this screen and the reference), by path
-    # distinct by content: one picture named twice, or two empty files, is no comparison
-    n=$(shots "$f" "$d" "$root" | while IFS= read -r i; do cksum < "$i"; done | sort -u | wc -l | tr -d ' ')
-    [ "${n:-0}" -ge 2 ] || p="$p- a 'Side by side:' section naming at least two different saved screenshots that exist: this screen and the reference app (found $n)
-"
-    [ -z "$p" ] && { echo "$v"; exit 0; }
-    printf '%s' "$p"; exit 1 ;;
+  review) review "$2" ;;
   names)
     e=; o=$(awk "$SCRAWK" "$3" | cut -d "$US" -f 3-)
     [ -n "$o" ] || { echo "- a 'Screens:' section, one line per file or folder of the project this review judged ('- <path from the project folder>'): this screen alone, with every file that draws it"; exit 1; }
@@ -441,7 +443,8 @@ $v
 $o
 EOF
     [ -z "$e" ] || { printf '%s' "$e"; exit 1; } ;;
-  own) w=$(answers "$3" "$4" "$5" "") || { printf '%s\n' "$w"; exit 1; } ;;   # state runs it, one review each
+  own) shift 2   # state runs it, some reviews each
+    while [ $# -ge 3 ]; do w=$(answers "$1" "$2" "$3" "") || { printf '%s\n' "$w"; exit 1; }; shift 3; done ;;
   state)
     shift 2
     NL='
@@ -490,9 +493,9 @@ EOF
       why=$(answers "$r0" 0 "" "$n") || { printf '%s\n' "$why"; exit 1; }
       [ -n "$scoped$verdicts" ] || exit 0; fi
     # the screens with a review of their own, several at a time: the hook that asks has a few seconds
-    # (never with nothing to check: GNU xargs then runs its command once, with no review)
+    # (with nothing to check GNU xargs runs its command once with no review: own then has nothing to say)
     mine=$(printf '%s\n' "$verdicts" | awk -F "$US" '$2 != "" { print $2; print $3; print ($4 == "" ? "-" : $4) }')
-    [ -z "$mine" ] || why=$(printf '%s\n' "$mine" | tr '\n' '\0' | xargs -0 -n 3 -P 8 sh "$0" own "$dir") ||
+    why=$(printf '%s\n' "$mine" | tr '\n' '\0' | xargs -0 -n 15 -P 8 sh "$0" own "$dir") ||
       { printf '%s\n' "${why:-a review could not be read}"; exit 1; }
     while IFS=$US read -r newer r last lf f; do
       [ -n "$newer" ] || continue
@@ -502,7 +505,7 @@ EOF
       [ -z "$r" ] || continue
       r=$(printf '%s\n' "$old" | head -n 1)
       # with no screen named, the last one that passed: the screens reviewed since then are named by their own reviews
-      [ -z "$shown" ] && [ -n "$scoped" ] && r=$(IFS=$NL; set -f; [ -z "$old" ] || grep -il '^[#*_ ]*verdict[*_ ]*: *[*_]*pass' -- $old | while IFS= read -r o; do [ "$(sh "$0" review "$o")" = pass ] && { printf '%s\n' "$o"; break; }; done)
+      [ -z "$shown" ] && [ -n "$scoped" ] && r=$(IFS=$NL; set -f; [ -z "$old" ] || grep -il '^[#*_ ]*verdict[*_ ]*: *[*_]*pass' -- $old | while IFS= read -r o; do [ "$(review "$o")" = pass ] && { printf '%s\n' "$o"; break; }; done)
       [ -n "$r" ] || { echo "${f:-$lf} has no review of its own: no review in design/reviews/ names it in its Screens: section"; exit 1; }
       why=$(answers "$r" "$last" "$lf" 1) || { printf '%s\n' "$why"; [ -z "$scoped" ] || echo "${f:-$lf} has no review of its own: none names it in its Screens: section"; exit 1; }
     done <<EOF

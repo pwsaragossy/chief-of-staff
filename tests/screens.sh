@@ -95,6 +95,81 @@ for c in "open -a Safari http://192.168.0.4:3000" "osascript -e \\\"open locatio
   check "a browser launcher aimed at the screen is held: $c" 'h "$(ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$c\"}")" "$Q" 2>&1 | grep -q "this opens a screen for the owner"'
 done
 check "a launcher aimed elsewhere, and a server URL in another command, pass" '[ "$(rc "$(ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"open https://example.com\"}")" "$Q")" = 0 ] && [ "$(rc "$(ev PreToolUse ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"curl -s http://localhost:3013/api\"}")" "$Q")" = 0 ]'
+# what a command runs decides, not the words in it: the screen of Q is not cleared here, so each launch is held
+json() { awk 'BEGIN { ORS = "" } { gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); gsub(/\t/, "\\t"); print (NR > 1 ? "\\n" : "") $0 }'; }
+runs_() { cj=$(printf '%s' "$1" | json); cj=",\"cwd\":\"$Q\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$cj\",\"description\":\"Open the start page\"}"
+  h "$(ev PreToolUse "$cj")" "$Q" 2>&1 | grep -q "this opens a screen for the owner"; }
+shows() { if runs_ "$2"; then echo "ok   a command that shows a screen is held: $1"; else echo "FAIL a command that shows a screen is held: $1"; fail=1; fi; }
+quiet() { if runs_ "$2"; then echo "FAIL a command that shows nothing passes: $1"; fail=1; else echo "ok   a command that shows nothing passes: $1"; fi; }
+quiet "headless browser tests, silent, on a local file" 'cat > prova.py <<'\''E'\''
+from playwright.sync_api import sync_playwright
+log=open("prova/log.txt","w"); start=0
+with sync_playwright() as p:
+    b=p.chromium.launch(args=["--mute-audio"]); pg=b.new_page()
+    pg.goto("file:///tmp/walk/index.html"); pg.screenshot(path="prova/01.png")
+E
+python3 prova.py && ls prova/*.png'
+quiet "a headless browser on a local address, with headless written out" 'python3 - <<E
+b=p.chromium.launch(headless=True); b.new_page().goto("http://localhost:8742/?mute")
+E'
+quiet "Python reads a page with open()" 'python3 -c "s=open('\''index.html'\'').read(); print(len(s))"'
+quiet "a search for the words" 'grep -n "open\|start" index.html; sed -n 1,9p "index.html" | grep -o "silence_(start|end)"'
+quiet "a commit message and a comment" 'git commit -m "fix; open index.html on start" # then open index.html'
+quiet "a file written with the word, not run" 'cat > notes.md <<E
+open index.html
+firefox http://localhost:3000
+E
+ls shots/*.png'
+quiet "a server and a test run" 'npm start & sleep 2; curl -s http://localhost:3000/index.html; npx playwright test home.html'
+quiet "Chrome with no window" '"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --screenshot=a.png http://localhost:3000'
+quiet "a notice that names a picture" 'osascript -e "display notification \"saved shots/a.png\""'
+quiet "Chrome with no window, through open" 'open -n -a "Google Chrome" --args --headless http://localhost:3000'
+quiet "a driver with no window" 'python3 -c "o.add_argument(\"--headless\"); webdriver.Chrome(options=o).get(\"http://localhost:3000\")"'
+quiet "a video made, not played" 'ffmpeg -i a.mp4 b.mp4 && ffplay -nodisp -autoexit b.mp4'
+quiet "an app opened with no page or file named" 'open -a Docker; osascript -e "quit app \"Docker\""; ls index.html'
+shows "on a later line" 'cd web
+open index.html'
+shows "after a chain, a pipe or a test" 'npm run build && open dist/index.html'
+shows "in the background, with a wrapper and a variable set" 'sleep 2 && BROWSER=x nohup /usr/bin/open http://localhost:3000 &'
+shows "a quoted program name" '"open" index.html'
+shows "in an if, a loop or a group" 'for f in a b; do if [ -f $f.html ]; then { open $f.html; }; fi; done'
+shows "a variable that holds the page" 'F=index.html; open "$F"'
+shows "in a nested shell" 'bash -lc "sleep 1; open index.html"'
+shows "in eval, inside quotes" 'echo "$(eval "open index.html")"'
+shows "through find and xargs" 'find . -name "*.html" -exec open {} \;'
+shows "through xargs" 'ls *.html | xargs -n 1 open'
+shows "after a heredoc" 'cat > index.html <<E
+<p>it'\''s done
+E
+open index.html'
+shows "on the line that starts a heredoc" 'cat > a.txt <<E && open index.html
+x
+E'
+shows "a script written and run in one command" 'cat > go.sh <<E
+open index.html
+E
+sh go.sh'
+shows "a child process of Python" 'python3 -c "import subprocess; subprocess.run([\"open\", \"index.html\"])"'
+shows "a child process of node" 'node -e "require(\"child_process\").execSync(\"open http://localhost:3000\")"'
+shows "Python webbrowser in a script run at once" 'python3 - <<E
+import webbrowser
+webbrowser.open("http://localhost:3000")
+E'
+shows "a test browser with a window" 'python3 - <<E
+p.chromium.launch(headless=False).new_page().goto("http://localhost:3000")
+E'
+shows "a test run with a window" 'npx playwright test --headed'
+shows "Chrome with a window" '"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" http://localhost:3000'
+shows "a dev server told to open its page" 'npm run dev -- --open'
+shows "the open package of npm" 'npx -y open http://localhost:3000'
+shows "the Playwright report" 'npx playwright show-report'
+shows "a driver with a window" 'python3 -c "webdriver.Chrome().get(\"http://localhost:3000\")"'
+shows "a video player" 'ffplay out.mp4'
+shows "AppleScript that opens an address" 'osascript -e "tell application \"Safari\" to open location \"http://localhost:3000\""'
+shows "after lines that end in CR LF" "$(printf 'cat > a.txt <<E\r\nx\r\nE\r\nopen index.html\r')"
+shows "an app of the project" 'cd '"$Q"' && open build/My.app'
+mkdir -p "$T/badawk"; printf '#!/bin/sh\ncase "$*" in *opens.awk*) exit 2 ;; esac\nexec /usr/bin/awk "$@"\n' > "$T/badawk/awk"; chmod +x "$T/badawk/awk"
+check "a command the check cannot read is held" 'PATH="$T/badawk:$PATH" runs_ "ls; open x"'
 check "an edit after the passing review holds the screen again" 'h "$(art "$Q/index.html")" "$Q" 2>&1 | grep -q "index.html changed after the newest passing review"'
 
 # who writes the review: the independent reviewer subagent
@@ -228,9 +303,9 @@ mkdir -p "$T/noawk"; printf '#!/bin/sh\ncase "$*" in *"function beside"*) exit 2
 check "own review: reviews that cannot be read clear no screen, named or not" 'PATH="$T/noawk:$PATH" st | grep -q "could not be read" && PATH="$T/noawk:$PATH" st "$V/b/b.html" | grep -q "could not be read"'
 V=$T/big; mkdir -p "$V"; sh "$S/project.sh" init "$V" >/dev/null; mkdir -p "$V/s" "$V/design/reviews/shots"; shot a 202601010150; shot b 202601010150
 i=0; while [ $i -lt 40 ]; do i=$((i + 1)); chg s/$i.html 202601010100; at r$i 202601010200 pass "- s/$i.html"; done
-check "own review: 40 screens reviewed one by one are checked inside the time limit" '[ "$(rc "$(bash_ "open http://localhost:3000")" "$V")" = 0 ]'
+check "own review: 40 screens reviewed one by one clear a call that names none" 'st'
 at r7 202601010200 fail "- s/7.html"
-check "own review: and one of the 40 that failed holds the call that names none" 'h "$(bash_ "open http://localhost:3000")" "$V" 2>&1 | grep -q "r7.md, failed"'
+check "own review: and one of the 40 that failed holds the call that names none" 'st | grep -q "r7.md, failed"'
 X=$T/slow; mkdir -p "$X"; cp -R "$S" "$X/scripts"; cp -R "$S/../templates" "$X/templates"; printf '#!/bin/sh\n[ "$1" = state ] && sleep 20\nexit 0\n' > "$X/scripts/screens.sh"
 check "own review: a check that runs out of time blocks, inside the hook's 5 seconds" 'b=$(date +%s); o=$(printf "%s" "$(art "$V/y/index.html")" | CLAUDE_PROJECT_DIR="$V" sh "$X/scripts/protocol.sh" 2>&1); [ $? = 2 ] && printf "%s" "$o" | grep -q "did not finish in time" && [ $(($(date +%s) - b)) -lt 5 ]'
 # reviews from before Screens: existed keep answering for what no other review names

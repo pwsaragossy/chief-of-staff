@@ -112,7 +112,9 @@ $_l
 EOF
   # a hook killed at its own time limit blocks nothing, so a check that runs out of time here says no
   # ponytail: about 80 screens reviewed one by one fit; a project with more names the file it shows
-  cos_limit 2 sh "$SC" state "$wk" "$@"; _x=$?
+  # (the turn's end runs other steps before this one; a pre-tool call has the hook almost to itself)
+  _t=2; [ "$(jget hook_event_name)" = PreToolUse ] && _t=3
+  cos_limit $_t sh "$SC" state "$wk" "$@"; _x=$?
   [ $_x != 124 ] || echo "the check of every screen of the project did not finish in time; show the screen by its own file, so only its review is checked"
   return $_x; }
 # frozen: what the owner approved and froze, from the decisions in force that start with "Frozen:" and name
@@ -440,11 +442,10 @@ $REVIEW_HOW" >&2
                 grep -Eq '^ *git +(add|commit|status)( +([-a-z0-9._/]+|-m +\\"[a-z0-9 ._,:-]*\\"))* *$'; then
               echo "Blocked by chief-of-staff: DECISIONS.md is written by the project's coordinator. Read it with the Read or Grep tool; record a decision with sh \"$TS\" decide <project> \"<decision>\" <who>; what the owner froze, dropped or lifted goes to the coordinator." >&2; exit 2
             fi
-            # opening a page or a local server in the owner's browser (open, xdg-open, start) is showing the screen
-            # ponytail: a word list, not a shell parser; the Artifact and SendUserFile blocks are the hard part
-            rl=$(cd "$wk" && pwd -P | tr 'A-Z' 'a-z')
-            if [ -n "$project" ] && printf '%s' "$lc" | grep -Eq '(^|[^a-z0-9_.-])(open|xdg-open|gio +open|start|sensible-browser|x-www-browser|firefox|chromium|google-chrome|webbrowser|open +location|osascript)([^a-z0-9_.-]|$)' &&
-              printf '%s' "$lc" | grep -Eq "localhost|127\\.[0-9]|0\\.0\\.0\\.0|\\[::1?\\]|https?://(10\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|[^/\"]*\\.local([:/\"]|$))|\\.html?([^a-z]|$)|\\.(png|jpe?g|webp|gif|avif|svg|pdf|mp4|mov|webm|m4v|mkv)([^a-z0-9]|$)|$(printf '%s' "$rl" | sed 's/[][\\.*^$+?(){}|]/\\\\&/g')"; then
+            # opening a page or a local server in the owner's browser is showing the screen (opens.awk reads what the
+            # command runs; an awk that fails holds the call). A word in a script or a headless test shows nothing
+            if [ -n "$project" ] && printf '%s' "$lc" | grep -Eq 'open|start|browser|firefox|chrom|safari|edge|osascript|head(ed|less)|playwright|webdriver|devtools|--ui|ffplay|mpv|vlc|qlmanage' &&
+              { op=$(printf '%s' "$in" | ROOT="$(cd "$wk" && pwd -P)" LC_ALL=C awk -f "$(dirname "$0")/opens.awk" 2>/dev/null) || op=open; [ -n "$op" ]; }; then
               why=$(shownstate) || { echo "Blocked by chief-of-staff: this opens a screen for the owner, and the project's screens are not cleared to reach the owner: $why
 $REVIEW_HOW" >&2; exit 2; }
             fi

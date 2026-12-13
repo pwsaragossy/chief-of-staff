@@ -296,7 +296,7 @@ shown in one session only, answered or not (`kb-offered` in the data folder; del
   never held. Screen code a shell command wrote is caught at the end of the turn (pushed once). A project with no
   design item is not held: once per turn it is told what a screen needs. **No screen to the owner before its
   review**: every change of a screen file is recorded; an `Artifact` publish, a `SendUserFile` of a page, a
-  picture, a drawing (svg) or a pdf, and a shell `open` of any of them or of a local server are blocked until the newest review in `design/reviews/`
+  picture, a drawing (svg) or a pdf, and a shell command that opens any of them or a local server on the owner's screen (`scripts/opens.awk` reads what the command runs: a word in a script, or a headless browser, opens nothing) are blocked until the newest review in `design/reviews/`
   that names that screen under `Screens:` says `Verdict: pass`, is newer than the screen's last change and holds a
   screenshot taken after it. One screen's failed review does not hold another screen. A picture follows the screens of
   the review that compares it. A call that does not say which screen it shows (a local server, a path the check cannot

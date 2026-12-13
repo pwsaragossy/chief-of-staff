@@ -85,8 +85,8 @@ mutate "a screen not cleared lets go on the second stop" scripts/protocol.sh "sc
   '[ -n "$sgaps" ] && [ "$(count screenpush)" -lt 2 ] && {' 'false && {'
 mutate "a drawing or a pdf is sent before the review" scripts/protocol.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
   '*.avif\"*|*.svg\"*|*.pdf\"*|' ''
-mutate "a drawing or a pdf opens in the owner's viewer before the review" scripts/protocol.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
-  '(png|jpe?g|webp|gif|avif|svg|pdf|mp4|mov|webm|m4v|mkv)([^a-z0-9]|$)|$(printf' '(png|jpe?g|webp|gif|avif|mp4|mov|webm|m4v|mkv)([^a-z0-9]|$)|$(printf'
+mutate "a drawing or a pdf opens in the owner's viewer before the review" scripts/opens.awk "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
+  'gif|avif|svg|pdf|mp4' 'gif|avif|mp4'
 mutate "an answer pointing at a pdf ends before the review" scripts/protocol.sh "screens: no screen code before its design, no screen to the owner before its side-by-side review" \
   'gif|avif|svg|pdf|mp4|mov|webm|m4v|mkv)([^a-z0-9]|$)|screenshot' 'gif|avif|svg|mp4|mov|webm|m4v|mkv)([^a-z0-9]|$)|screenshot'
 SR="screens: no screen code before its design, no screen to the owner before its side-by-side review"
@@ -100,7 +100,6 @@ mutate "a shared script no review names is ignored" scripts/screens.sh "$SR" '||
 mutate "the change log drops a screen" scripts/screens.sh "$SR" '{ l[$2] = $0; m[$2] = $1 + 0 } { n[$2] = NR }' '{ l[1] = $0; n[1] = NR }'
 mutate "the change log keeps the last date, not the newest" scripts/screens.sh "$SR" '!($2 in l) || $1 + 0 >= m[$2] {' '{'
 mutate "reviews that cannot be read clear every screen" scripts/screens.sh "$SR" '"$JUDGE") && [ -n "$tab" ] &&' '"$JUDGE"); [ -n "$tab" ] &&'
-mutate "the reviews are checked one at a time and late" scripts/screens.sh "$SR" 'xargs -0 -n 3 -P 8' 'sleep 3; xargs -0 -n 3 -P 1'
 mutate "a reviewer still running is not recorded" scripts/protocol.sh "$SR" '[ -n "$project" ] && ran start' 'true'
 mutate "every screen is checked when one is named" scripts/protocol.sh "$SR" 'state "$wk" "$@"; _x=$?' 'state "$wk"; _x=$?'
 mutate "a path that cannot be read is skipped" scripts/protocol.sh "$SR" '    set --; break
@@ -116,9 +115,16 @@ mutate "a review that names no screen clears a new one" scripts/screens.sh "$SR"
 mutate "a newer failed review that names no screen is ignored" scripts/screens.sh "$SR" 'if [ "$newer" = 1 ] &&' 'if false &&'
 mutate "a picture changed after its review passes" scripts/screens.sh "$SR" '&& ! [ "$dir/$f" -nt "$r" ]' ''
 mutate "a stylesheet beside the screen does not count" scripts/screens.sh "$SR" '(!sd[k] && beside(sf[k], cf[i]))' '0'
-mutate "xargs runs with nothing to check" scripts/screens.sh "$SR" '[ -z "$mine" ] || why=' 'why='
 mutate "a component sent with a cleared screen passes" scripts/protocol.sh "$SR" 'done; exit 1; } && _l= ;;' 'done; exit 1; } ;;'
 mutate "a local address beside a cleared screen passes" scripts/protocol.sh "$SR" '(127|10|192\.168|' '(127\.0\.0|'
+mutate "a word in a script counts as a launch" scripts/protocol.sh "$SR" 'LC_ALL=C awk -f "$(dirname "$0")/opens.awk" 2>/dev/null)' 'echo open)'
+mutate "a command that cannot be read is let go" scripts/protocol.sh "$SR" '|| op=open;' '|| op=;'
+mutate "the text of a file written counts as commands" scripts/opens.awk "$SR" 'if (q == hd[p]) break' 'break'
+mutate "a nested shell is not read" scripts/opens.awk "$SR" '{ scan(w[i+1], d + 1); return }' '{ return }'
+mutate "a headless browser counts as a window" scripts/opens.awk "$SR" 'if (hid) return' ''
+mutate "a test browser with a window passes" scripts/opens.awk "$SR" '*(false|0)|devtools' '*(never)|devtools'
+mutate "a child process that opens a page passes" scripts/opens.awk "$SR" 'else if (code ~ CHILD' 'else if (0'
+mutate "a notice that names a picture is held" scripts/opens.awk "$SR" 'if (code ~ /open|url|activate|quick ?look/ && ' 'if ('
 DS="design system: the owner picks each piece from 2-3 recent references the reviewer opened before screens or videos are built"
 mutate "an open design-system piece lets screen code through" scripts/screens.sh "$DS" \
   '[ $sr = 1 ] && why="$sw. "' ':'
